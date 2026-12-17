@@ -1432,11 +1432,9 @@ fn run(cli: Cli) -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("normal bake source node not found"))?;
             let report = gcad::asset::projection::apply_to_scene(
                 &mut target.scene,
-                target_node,
-                primitive,
+                (target_node, primitive),
                 &source.scene,
-                source_node,
-                source_primitive,
+                (source_node, source_primitive),
                 gcad::asset::projection::Options {
                     width,
                     height,
@@ -1529,11 +1527,9 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(size) = bake_normals {
                 report.normal_bake = Some(gcad::asset::projection::apply_to_scene(
                     &mut scene,
-                    node,
-                    primitive,
+                    (node, primitive),
                     &asset.scene,
-                    node,
-                    primitive,
+                    (node, primitive),
                     gcad::asset::projection::Options {
                         width: size,
                         height: size,

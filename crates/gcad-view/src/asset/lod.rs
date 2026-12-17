@@ -373,9 +373,11 @@ fn edge(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
 }
 
+type EdgeTriangles = (BTreeMap<(u32, u32), Vec<u32>>, Vec<BTreeSet<u32>>);
+
 fn topology(
     triangles: &[[u32; 3]],
-) -> Result<(BTreeMap<(u32, u32), Vec<u32>>, Vec<BTreeSet<u32>>)> {
+) -> Result<EdgeTriangles> {
     let n = triangles
         .iter()
         .flatten()
@@ -1218,11 +1220,9 @@ mod tests {
         report.normal_bake = Some(
             crate::asset::projection::apply_to_scene(
                 &mut derived,
-                0,
-                0,
+                (0, 0),
                 &scene,
-                0,
-                0,
+                (0, 0),
                 crate::asset::projection::Options {
                     width: 32,
                     height: 32,

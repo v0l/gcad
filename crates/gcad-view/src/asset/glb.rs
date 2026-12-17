@@ -534,21 +534,21 @@ mod tests {
         };
         let attrs = &doc["meshes"][1]["primitives"][0]["attributes"];
         let joints: Vec<_> = data(&attrs["JOINTS_0"])
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<2>().0.iter()
+            .map(|b| u16::from_le_bytes(*b))
             .collect();
         assert_eq!(joints, vec![0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0]);
         let weights: Vec<_> = data(&attrs["WEIGHTS_0"])
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>().0.iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(
             weights,
             vec![1.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
         );
         let matrices: Vec<_> = data(&doc["skins"][0]["inverseBindMatrices"])
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>().0.iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(matrices.len(), 32);
         assert_eq!(&matrices[28..32], &[0.0, 0.0, 1.0, 1.0]);
@@ -597,8 +597,8 @@ mod tests {
             let start = 28 + length + view["byteOffset"].as_u64().unwrap() as usize;
             let len = view["byteLength"].as_u64().unwrap() as usize;
             bytes[start..start + len]
-                .chunks_exact(4)
-                .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+                .as_chunks::<4>().0.iter()
+                .map(|b| f32::from_le_bytes(*b))
                 .collect::<Vec<_>>()
         };
         let samplers = &doc["animations"][0]["samplers"];
@@ -772,8 +772,10 @@ mod tests {
 
     #[test]
     fn rejects_invalid_materials_and_float32_triangle_collapse() {
-        let mut material = Material::default();
-        material.roughness = f64::NAN;
+        let mut material = Material {
+            roughness: f64::NAN,
+            ..Default::default()
+        };
         let mut mesh = super::super::tests::triangle();
         assert!(encode(&mesh, &material).is_err());
         material.roughness = 0.5;

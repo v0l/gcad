@@ -96,11 +96,9 @@ impl Bake {
 /// Isolates shared target meshes/materials; geometry and skin bindings stay intact.
 pub fn apply_to_scene(
     target: &mut super::scene::Scene,
-    target_node: usize,
-    target_primitive: usize,
+    (target_node, target_primitive): (usize, usize),
     source: &super::scene::Scene,
-    source_node: usize,
-    source_primitive: usize,
+    (source_node, source_primitive): (usize, usize),
     options: Options,
     padding: u8,
 ) -> Result<Report> {
@@ -227,17 +225,28 @@ fn triangle_hit(origin: P, direction: P, [a, b, c]: [P; 3], limit: f64) -> Optio
     }
     Some((t, [1. - u - v, u, v]))
 }
+#[derive(Clone, Copy)]
+struct Query {
+    origin: P,
+    direction: P,
+    low_normal: P,
+    limit: f64,
+}
+
 impl Tree {
     fn aligned_hit(
         &self,
         triangles: &[[P; 3]],
         high: &Mesh,
-        origin: P,
-        direction: P,
-        low_normal: P,
-        limit: f64,
+        query: Query,
         best: &mut Option<(f64, Hit)>,
     ) -> Result<()> {
+        let Query {
+            origin,
+            direction,
+            low_normal,
+            limit,
+        } = query;
         if !self.intersects(origin, direction, limit) {
             return Ok(());
         }
@@ -268,8 +277,8 @@ impl Tree {
                 }
             }
             Kind::Branch(a, b) => {
-                a.aligned_hit(triangles, high, origin, direction, low_normal, limit, best)?;
-                b.aligned_hit(triangles, high, origin, direction, low_normal, limit, best)?;
+                a.aligned_hit(triangles, high, query, best)?;
+                b.aligned_hit(triangles, high, query, best)?;
             }
         }
         Ok(())
@@ -550,19 +559,23 @@ pub fn normals(low: &Mesh, high: &Mesh, options: Options) -> Result<Bake> {
                 tree.aligned_hit(
                     &triangles,
                     high,
-                    position,
-                    normal,
-                    normal,
-                    limit,
+                    Query {
+                        origin: position,
+                        direction: normal,
+                        low_normal: normal,
+                        limit,
+                    },
                     &mut aligned,
                 )?;
                 tree.aligned_hit(
                     &triangles,
                     high,
-                    position,
-                    normal.map(|v| -v),
-                    normal,
-                    limit,
+                    Query {
+                        origin: position,
+                        direction: normal.map(|v| -v),
+                        low_normal: normal,
+                        limit,
+                    },
                     &mut aligned,
                 )?;
                 let hit = aligned.map_or(hit, |(_, hit)| hit);
@@ -626,8 +639,8 @@ mod tests {
         high.texcoords = None;
         high.triangles.extend([[4, 5, 6], [5, 7, 6]]);
         let result = normals(&low, &high, options()).unwrap();
-        for pixel in result.normal_map.rgba.chunks_exact(4) {
-            assert_eq!(pixel, [128, 128, 255, 255]);
+        for pixel in result.normal_map.rgba.as_chunks::<4>().0.iter() {
+            assert_eq!(*pixel, [128, 128, 255, 255]);
         }
     }
     #[test]
@@ -651,7 +664,7 @@ mod tests {
         .unwrap();
         assert_eq!(result.report.missed_pixels, 0);
         assert!(result.report.max_hit_distance_mm < 1e-10);
-        for (pixel, &coverage) in result.normal_map.rgba.chunks_exact(4).zip(&result.coverage) {
+        for (pixel, &coverage) in result.normal_map.rgba.as_chunks::<4>().0.iter().zip(&result.coverage) {
             if coverage == 2 {
                 assert!(
                     pixel[0].abs_diff(128) <= 1 && pixel[1].abs_diff(128) <= 1 && pixel[2] >= 254,
@@ -750,11 +763,9 @@ mod tests {
         assert!(
             apply_to_scene(
                 &mut target,
-                0,
-                0,
+                (0, 0),
                 &source,
-                0,
-                0,
+                (0, 0),
                 Options {
                     max_distance_mm: 0.01,
                     ..options()
@@ -765,7 +776,7 @@ mod tests {
         );
         assert_eq!(target.materials.len(), 1);
         assert_eq!(target.meshes.len(), 1);
-        let report = apply_to_scene(&mut target, 0, 0, &source, 0, 0, options(), 1).unwrap();
+        let report = apply_to_scene(&mut target, (0, 0), &source, (0, 0), options(), 1).unwrap();
         assert!((report.max_hit_distance_mm - 0.2).abs() < 1e-12);
         assert_eq!(target.nodes[1].mesh, Some(0));
         assert_eq!(target.nodes[0].mesh, Some(1));
@@ -810,7 +821,7 @@ mod tests {
         assert_eq!(baked.report.hit_pixels, 64);
         assert_eq!(baked.report.missed_pixels, 0);
         assert!((baked.report.max_hit_distance_mm - 0.2875).abs() < 1e-12);
-        for rgba in baked.normal_map.rgba.chunks_exact(4) {
+        for rgba in baked.normal_map.rgba.as_chunks::<4>().0.iter() {
             let decoded = unit(std::array::from_fn(|k| rgba[k] as f64 / 255. * 2. - 1.)).unwrap();
             assert!(dot(decoded, n) > 0.99998);
         }
@@ -821,7 +832,7 @@ mod tests {
         }
         mirrored.tangents.as_mut().unwrap().fill([-1., 0., 0., -1.]);
         let result = normals(&mirrored, &high, options()).unwrap();
-        for rgba in result.normal_map.rgba.chunks_exact(4) {
+        for rgba in result.normal_map.rgba.as_chunks::<4>().0.iter() {
             assert!(rgba[0] > 128 && rgba[1] == 128 && rgba[2] > 250);
         }
         assert!(

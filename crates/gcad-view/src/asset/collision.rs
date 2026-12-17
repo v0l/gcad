@@ -332,10 +332,12 @@ impl Face {
 /// The convex hull of `input`, built by adding the farthest outside point until none is left
 /// or `max_vertices` is reached. Returns the hull's points, its outward triangles and how far
 /// the farthest left-out point lies outside it.
+type Hull = (Vec<[f64; 3]>, Vec<[usize; 3]>, f64);
+
 pub fn hull(
     input: &[[f64; 3]],
     max_vertices: usize,
-) -> Result<(Vec<[f64; 3]>, Vec<[usize; 3]>, f64)> {
+) -> Result<Hull> {
     ensure!(max_vertices >= 4, "a hull needs at least four vertices");
     let (low, high) = bounds(input);
     let size = length(sub(high, low));

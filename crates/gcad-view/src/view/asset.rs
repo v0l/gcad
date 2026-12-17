@@ -179,7 +179,7 @@ pub fn material_images(
     material.validate()?;
     let mut colour = material.colour_map.clone();
     if let Some(map) = &mut colour {
-        for p in map.rgba.chunks_exact_mut(4) {
+        for p in map.rgba.as_chunks_mut::<4>().0.iter_mut() {
             for c in 0..3 {
                 p[c] = (srgb(linear(p[c] as f64 / 255.) * material.base_colour[c]).clamp(0., 1.)
                     * 255.)
@@ -584,6 +584,7 @@ impl Document {
                     self.error = Some(error);
                 }
                 reload::Event::Loaded(asset, reads) => {
+                    let asset = *asset;
                     if !reads.unchanged() {
                         self.loading = true;
                         continue;
@@ -1155,12 +1156,12 @@ mod tests {
                 (32 >> level, 16 >> level)
             );
             let mut covered = 0;
-            for (i, pixel) in prepared[0][level].rgba.chunks_exact(4).enumerate() {
+            for (i, pixel) in prepared[0][level].rgba.as_chunks::<4>().0.iter().enumerate() {
                 if pixel[3] == 0 {
                     continue;
                 }
                 covered += 1;
-                assert_eq!(pixel, [137, 188, 255, 128]);
+                assert_eq!(*pixel, [137, 188, 255, 128]);
                 assert_eq!(
                     &prepared[1][level].rgba[4 * i..4 * i + 4],
                     &[128, 191, 255, 255]

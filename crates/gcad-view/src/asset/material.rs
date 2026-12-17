@@ -340,7 +340,7 @@ impl Material {
         Ok(self.normal_map.as_ref().map(|source| {
             let mut map = source.clone();
             if self.normal_convention == NormalConvention::NegativeY {
-                for pixel in map.rgba.chunks_exact_mut(4) {
+                for pixel in map.rgba.as_chunks_mut::<4>().0.iter_mut() {
                     pixel[1] = 255 - pixel[1];
                 }
             }

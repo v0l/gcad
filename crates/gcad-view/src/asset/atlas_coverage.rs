@@ -281,8 +281,8 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .rgba
-                .chunks_exact(4)
-                .zip(b.colour_map.as_ref().unwrap().rgba.chunks_exact(4))
+                .as_chunks::<4>().0.iter()
+                .zip(b.colour_map.as_ref().unwrap().rgba.as_chunks::<4>().0.iter())
             {
                 assert_eq!(a[..3], b[..3]);
                 if b[3] == 0 {

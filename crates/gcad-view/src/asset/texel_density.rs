@@ -107,9 +107,9 @@ fn resize(map: &Map, size: [usize; 2], colour: bool, normal: bool) -> Map {
         let mut v = pixel.0;
         if normal {
             let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-            for i in 0..3 {
-                v[i] = if length > 1e-6 {
-                    v[i] / length * 0.5 + 0.5
+            for (i, channel) in v.iter_mut().enumerate() {
+                *channel = if length > 1e-6 {
+                    *channel / length * 0.5 + 0.5
                 } else if i == 2 {
                     1.
                 } else {

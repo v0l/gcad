@@ -138,13 +138,15 @@ mod tests {
     }
     #[test]
     fn overrides_preserve_maps_and_unspecified_values_without_mutation() {
-        let mut source = Material::default();
-        source.roughness = 0.7;
-        source.normal_map = Some(crate::model::texture::Map {
-            width: 1,
-            height: 1,
-            rgba: vec![128, 64, 255, 255],
-        });
+        let source = Material {
+            roughness: 0.7,
+            normal_map: Some(crate::model::texture::Map {
+                width: 1,
+                height: 1,
+                rgba: vec![128, 64, 255, 255],
+            }),
+            ..Default::default()
+        };
         let before = source.clone();
         let result = settings(&[
             ("base_colour", "0.1,0.2,0.3,0.4"),

@@ -11,50 +11,6 @@ pub(super) struct Preview {
     status: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn preview_matches_export_transform_and_reverts_to_source() {
-        let source = crate::asset::author::load(
-            &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-                .join("examples/game-assets/plate-density.gasset"),
-            &[],
-        )
-        .unwrap();
-        let settings = Settings {
-            pixels_per_metre: 64.,
-            max_dimension: 64,
-        };
-        let expected = crate::asset::texel_density::normalize(&source.scene, settings)
-            .unwrap()
-            .0;
-        let mut harness = egui_kittest::Harness::builder().build_ui_state(
-            |ui, state: &mut (Preview, Option<Settings>)| {
-                state.0.update(ui, &source, state.1);
-            },
-            (Preview::default(), Some(settings)),
-        );
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while harness.state().0.result.is_none() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "{}",
-                harness.state().0.status
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            harness.step();
-        }
-        assert_eq!(
-            harness.state().0.displayed(&source).scene.materials,
-            expected.materials
-        );
-        harness.state_mut().1 = None;
-        harness.step();
-        assert!(harness.state().0.result.is_none());
-        assert!(std::ptr::eq(harness.state().0.displayed(&source), &source));
-    }
-}
 impl Preview {
     pub fn invalidate(&mut self) {
         self.requested = None;
@@ -133,5 +89,50 @@ impl Preview {
             ui.label(&self.status);
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preview_matches_export_transform_and_reverts_to_source() {
+        let source = crate::asset::author::load(
+            &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+                .join("examples/game-assets/plate-density.gasset"),
+            &[],
+        )
+        .unwrap();
+        let settings = Settings {
+            pixels_per_metre: 64.,
+            max_dimension: 64,
+        };
+        let expected = crate::asset::texel_density::normalize(&source.scene, settings)
+            .unwrap()
+            .0;
+        let mut harness = egui_kittest::Harness::builder().build_ui_state(
+            |ui, state: &mut (Preview, Option<Settings>)| {
+                state.0.update(ui, &source, state.1);
+            },
+            (Preview::default(), Some(settings)),
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while harness.state().0.result.is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{}",
+                harness.state().0.status
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            harness.step();
+        }
+        assert_eq!(
+            harness.state().0.displayed(&source).scene.materials,
+            expected.materials
+        );
+        harness.state_mut().1 = None;
+        harness.step();
+        assert!(harness.state().0.result.is_none());
+        assert!(std::ptr::eq(harness.state().0.displayed(&source), &source));
     }
 }

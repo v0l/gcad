@@ -334,8 +334,8 @@ mod tests {
             + view["byteOffset"].as_u64().unwrap_or(0) as usize
             + accessor["byteOffset"].as_u64().unwrap_or(0) as usize;
         let uv: Vec<f32> = bytes[start..start + 24]
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>().0.iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
         assert_eq!(uv, vec![0.75, -1.5, 2.75, -1.5, 0.75, 1.5]);
         let capabilities = crate::asset::capabilities::inspect(&scene, std::slice::from_ref(&skin));

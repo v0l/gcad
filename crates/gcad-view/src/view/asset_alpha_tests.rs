@@ -97,7 +97,7 @@ fn gcad_preview_mask_mips_characterize_projected_occupancy() {
         .map(|(level, image)| {
             let mut rgba = image.rgba.clone();
             if level > 0 {
-                for pixel in rgba.chunks_exact_mut(4) {
+                for pixel in rgba.as_chunks_mut::<4>().0.iter_mut() {
                     pixel[3] = 0;
                 }
             }

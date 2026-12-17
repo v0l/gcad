@@ -297,8 +297,7 @@ fn traced_matte(black: [u8; 4], white: [u8; 4]) -> [u8; 4] {
 fn render_pass(
     f: &Frame,
     scene: Arc<Scene<Finish>>,
-    camera: Camera,
-    lighting: Lighting,
+    (camera, lighting): (Camera, Lighting),
     mode: RenderMode,
     trace: Option<viewer3d::Trace>,
     background: egui::Color32,
@@ -530,8 +529,7 @@ pub fn export(asset: &Asset, recipe: &Recipe, output: &Path, cancelled: &AtomicB
             render_pass(
                 f,
                 f.scene.clone(),
-                camera,
-                lighting,
+                (camera, lighting),
                 RenderMode::Shaded,
                 recipe.lighting.trace(),
                 background,
@@ -563,9 +561,8 @@ pub fn export(asset: &Asset, recipe: &Recipe, output: &Path, cancelled: &AtomicB
         let raw_black = render_pass(
             f,
             unlit.clone(),
-            camera,
-            flat_lighting,
-            RenderMode::Shaded,
+            (camera, flat_lighting),
+                RenderMode::Shaded,
             None,
             egui::Color32::BLACK,
             recipe,
@@ -573,9 +570,8 @@ pub fn export(asset: &Asset, recipe: &Recipe, output: &Path, cancelled: &AtomicB
         let raw_white = render_pass(
             f,
             unlit,
-            camera,
-            flat_lighting,
-            RenderMode::Shaded,
+            (camera, flat_lighting),
+                RenderMode::Shaded,
             None,
             egui::Color32::WHITE,
             recipe,
@@ -584,8 +580,7 @@ pub fn export(asset: &Asset, recipe: &Recipe, output: &Path, cancelled: &AtomicB
             Some(render_pass(
                 f,
                 f.scene.clone(),
-                camera,
-                lighting,
+                (camera, lighting),
                 RenderMode::Normals,
                 None,
                 egui::Color32::BLACK,
@@ -831,8 +826,10 @@ mod tests {
     }
     #[test]
     fn recipe_limits_and_arbitrary_samples() {
-        let mut r = Recipe::default();
-        r.frames = vec![Sprite::default(); 5];
+        let mut r = Recipe {
+            frames: vec![Sprite::default(); 5],
+            ..Default::default()
+        };
         assert_eq!(r.dimensions().unwrap(), (1040, 520));
         r.frames[0].time = f64::NAN;
         assert!(r.dimensions().is_err());
@@ -927,8 +924,7 @@ mod tests {
             render_pass(
                 f,
                 f.scene.clone(),
-                camera,
-                Lighting::STUDIO,
+                (camera, Lighting::STUDIO),
                 RenderMode::Normals,
                 None,
                 egui::Color32::BLACK,
@@ -968,8 +964,7 @@ mod tests {
             render_pass(
                 f,
                 f.scene.clone(),
-                camera,
-                light,
+                (camera, light),
                 RenderMode::Shaded,
                 settings.trace(),
                 egui::Color32::BLACK,
@@ -1006,11 +1001,13 @@ mod tests {
         let soft_pixels = render_pass(
             &f,
             f.scene.clone(),
-            camera,
-            soft.lighting(Stage {
-                elevation: 45.,
-                ..Default::default()
-            }),
+            (
+                camera,
+                soft.lighting(Stage {
+                    elevation: 45.,
+                    ..Default::default()
+                }),
+            ),
             RenderMode::Shaded,
             soft.trace(),
             egui::Color32::BLACK,

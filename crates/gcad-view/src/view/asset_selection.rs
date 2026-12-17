@@ -193,7 +193,7 @@ impl Selection {
         let look = viewer.look(surface.group);
         let triangle = surface
             .positions
-            .chunks_exact(3)
+            .as_chunks::<3>().0.iter()
             .enumerate()
             .filter_map(|(i, t)| {
                 let placed = [look.place(t[0]), look.place(t[1]), look.place(t[2])];
@@ -316,7 +316,7 @@ mod tests {
                     let surface = &frame.scene.surfaces[group];
                     let at = surface
                         .positions
-                        .chunks_exact(3)
+                        .as_chunks::<3>().0.iter()
                         .find_map(|t| {
                             let centre =
                                 std::array::from_fn(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.);
@@ -364,8 +364,10 @@ mod tests {
         let mut filtered = frame.scene.surfaces.clone();
         filtered.remove(0);
         assert_eq!(owner(&asset, filtered[0].group), Some((1, 0)));
-        let mut selection = Selection::default();
-        selection.node = Some("plate".into());
+        let mut selection = Selection {
+            node: Some("plate".into()),
+            ..Default::default()
+        };
         let viewer = Viewer::new(frame.scene.clone(), Camera::default());
         selection.pick(&asset, &viewer, rect, egui::pos2(-10000., -10000.));
         assert!(selection.node.is_none());
@@ -401,7 +403,7 @@ mod tests {
             .unwrap();
         let at = surface
             .positions
-            .chunks_exact(3)
+            .as_chunks::<3>().0.iter()
             .find_map(|t| {
                 let centre = std::array::from_fn(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.);
                 let at = viewer.projector(rect).project(centre)?;
@@ -409,8 +411,10 @@ mod tests {
                 (viewer.scene().surfaces[hit.surface].group == group).then_some(at)
             })
             .expect("the sphere is in view");
-        let mut selection = Selection::default();
-        selection.face_mode = true;
+        let mut selection = Selection {
+            face_mode: true,
+            ..Default::default()
+        };
         selection.pick(&asset, &viewer, rect, at);
         assert_eq!(selection.node.as_deref(), Some("ball"));
         assert!(selection.face.is_none(), "shapes have no faces to refer to");

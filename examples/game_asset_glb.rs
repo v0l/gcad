@@ -68,11 +68,9 @@ fn normal_bake_fixture(path: &std::path::Path) -> Result<()> {
     let source = scene(high);
     let report = gcad::asset::projection::apply_to_scene(
         &mut target,
-        0,
-        0,
+        (0, 0),
         &source,
-        0,
-        0,
+        (0, 0),
         gcad::asset::projection::Options {
             width: 64,
             height: 32,

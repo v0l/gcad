@@ -135,8 +135,8 @@ fn animation_values(
             .get(at..end)
             .context("motion accessor outside view")?;
         let values: Vec<_> = bytes
-            .chunks_exact(4)
-            .map(|v| f32::from_le_bytes(v.try_into().unwrap()) as f64)
+            .as_chunks::<4>().0.iter()
+            .map(|v| f32::from_le_bytes(*v) as f64)
             .collect();
         ensure!(
             values.iter().all(|v| v.is_finite()),

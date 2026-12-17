@@ -156,9 +156,9 @@ pub fn mesh(source: &Mesh, settings: Settings) -> Result<Mesh> {
     for (old, new) in source
         .triangles
         .iter()
-        .zip(output.index_array.chunks_exact(3))
+        .zip(output.index_array.as_chunks::<3>().0.iter())
     {
-        let triangle: [u32; 3] = new.try_into().unwrap();
+        let triangle: [u32; 3] = *new;
         ensure!(
             triangle
                 .iter()

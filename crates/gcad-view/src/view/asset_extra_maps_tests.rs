@@ -31,7 +31,7 @@ fn gcad_preview_extra_maps_authored_payloads_budget_and_gpu() {
             (4, material.emissive_map.as_ref().unwrap()),
         ] {
             assert_eq!(actual.scene.images[slot].rgba, source.rgba);
-            let unique: std::collections::HashSet<_> = source.rgba.chunks_exact(4).collect();
+            let unique: std::collections::HashSet<_> = source.rgba.as_chunks::<4>().0.iter().collect();
             assert!(unique.len() > 32, "extra map lacks spatial variation");
             if explicit {
                 let image = &actual.scene.explicit_images[&slot];

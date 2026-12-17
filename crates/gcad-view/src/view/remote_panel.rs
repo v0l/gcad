@@ -485,8 +485,10 @@ mod tests {
     fn the_summary_shows_balance_and_running_jobs() {
         let mut panel = RemotePanel::new();
         assert_eq!(panel.summary(), "server");
-        let mut view = Overview::default();
-        view.signed_in = true;
+        let mut view = Overview {
+            signed_in: true,
+            ..Default::default()
+        };
         view.account = Some(proto::Account {
             id: "gsa_x".into(),
             balance_cents: 1234,

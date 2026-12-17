@@ -117,7 +117,7 @@ fn check_textured_animation(skinned: bool) {
     assert_eq!(rest.scene.surfaces.len(), 2);
     assert_eq!(rest.scene.explicit_images.len(), 5);
     for (slot, image) in &rest.scene.explicit_images {
-        let unique: std::collections::HashSet<_> = image.levels()[0].rgba.chunks_exact(4).collect();
+        let unique: std::collections::HashSet<_> = image.levels()[0].rgba.as_chunks::<4>().0.iter().collect();
         println!(
             "Animated map slot {slot}: {} distinct RGBA values",
             unique.len()
@@ -245,7 +245,7 @@ fn check_textured_animation(skinned: bool) {
             control_scene.radius = actual_scene.radius;
             let mut levels = control_scene.explicit_images[&slot].levels().to_vec();
             for image in &mut levels {
-                for pixel in image.rgba.chunks_exact_mut(4) {
+                for pixel in image.rgba.as_chunks_mut::<4>().0.iter_mut() {
                     pixel[..3].copy_from_slice(
                         &[[137; 3], [128, 128, 255], [255, 255, 0], [255; 3], [255; 3]][slot],
                     );
@@ -442,7 +442,7 @@ fn gcad_preview_explicit_authored_gpu_matches_constant_material() {
     let control_scene = Arc::get_mut(&mut control.scene).unwrap();
     let mut levels = control_scene.explicit_images[&0].levels().to_vec();
     for level in &mut levels[1..] {
-        for pixel in level.rgba.chunks_exact_mut(4) {
+        for pixel in level.rgba.as_chunks_mut::<4>().0.iter_mut() {
             pixel[..3].copy_from_slice(&[0, 255, 0]);
         }
     }

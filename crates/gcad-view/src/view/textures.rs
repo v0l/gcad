@@ -20,7 +20,7 @@ pub struct Library {
 fn tinted(image: &Image, colour: [f32; 3]) -> Image {
     const GAIN: f32 = 1.3;
     let mut rgba = image.rgba.clone();
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0.iter_mut() {
         for channel in 0..3 {
             let value = pixel[channel] as f32 / 255.0 * colour[channel] * GAIN;
             pixel[channel] = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -270,10 +270,10 @@ mod tests {
             .filter(|p| **p != "none")
         {
             let map = pattern(kind);
-            assert!(map.rgba.chunks_exact(4).all(|pixel| pixel[3] == 255));
+            assert!(map.rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
             assert!(
                 map.rgba
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .any(|pixel| pixel[0] != map.rgba[0])
             );
         }

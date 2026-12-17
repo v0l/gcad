@@ -2,23 +2,12 @@ use super::timeline::Timeline;
 use crate::mesh::Mesh;
 use crate::mesh::rig::{Moves, Pose, Rig, quat_axis_angle};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Playback {
     pub clip: Option<String>,
     pub line: Timeline,
     pub turns: Vec<(String, [f64; 3])>,
     pub skeleton: bool,
-}
-
-impl Default for Playback {
-    fn default() -> Self {
-        Playback {
-            clip: None,
-            line: Timeline::default(),
-            turns: Vec::new(),
-            skeleton: false,
-        }
-    }
 }
 
 impl Playback {

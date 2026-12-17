@@ -286,16 +286,26 @@ fn describe(surface: &monstertruck::modeling::Surface) -> String {
 
 type Meshed = monstertruck::topology::Solid<Point3, PolylineCurve<Point3>, Option<PolygonMesh>>;
 
-fn faces(
-    solid: &Solid,
-    meshed: &Meshed,
+struct FaceInput<'a> {
     body: usize,
     base: V3,
     ink: Ink,
-    highlights: &[Highlight<'_>],
+    highlights: &'a [Highlight<'a>],
+}
+
+fn faces(
+    solid: &Solid,
+    meshed: &Meshed,
+    input: FaceInput<'_>,
     out: &mut Vec<Surface>,
     info: &mut Vec<FaceInfo>,
 ) -> f64 {
+    let FaceInput {
+        body,
+        base,
+        ink,
+        highlights,
+    } = input;
     let originals: Vec<Face> = crate::select::faces(solid);
     let faces = meshed
         .boundaries()
@@ -990,10 +1000,12 @@ fn build_solids(
                 let volume = faces(
                     solid,
                     &meshed,
-                    body,
-                    colour,
-                    ink,
-                    own,
+                    FaceInput {
+                        body,
+                        base: colour,
+                        ink,
+                        highlights: own,
+                    },
                     &mut surfaces,
                     &mut info,
                 );

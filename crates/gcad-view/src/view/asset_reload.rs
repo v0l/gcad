@@ -27,7 +27,7 @@ fn refresh(state: &State) -> State {
 
 pub(super) enum Event {
     Loading,
-    Loaded(Asset, host::Reads),
+    Loaded(Box<Asset>, host::Reads),
     Failed(String),
 }
 
@@ -100,7 +100,7 @@ impl Reload {
                         // Keep the validated stamps: restatting here could swallow
                         // an edit made after the consistency check above.
                         state.retain(|path, _| reads.files().any(|p| p == path));
-                        Event::Loaded(asset, reads)
+                        Event::Loaded(Box::new(asset), reads)
                     }
                     Err(error) => Event::Failed(format!("Source invalid: {error:#}")),
                 };

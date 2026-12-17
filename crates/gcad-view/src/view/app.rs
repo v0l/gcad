@@ -828,7 +828,7 @@ fn unit_picker(ui: &mut Ui, current: Units) -> Option<Units> {
         let cell = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, height));
         x += width;
         let resp = ui
-            .interact(cell, ui.id().with(("units", unit.name())), Sense::click())
+            .interact(cell, ui.scope_id().with(("units", unit.name())), Sense::click())
             .on_hover_text("units for lengths, areas, volumes and mass");
         let on = unit == current;
         let p = ui.painter();
@@ -2693,17 +2693,17 @@ impl App {
                 });
                 ui.spacing_mut().slider_width = 110.0;
                 ui.add(egui::Slider::new(&mut style.size, 1.0..=12.0).text("point size"));
-                if style.by == gcad_cloud::ColourBy::Deviation {
-                    if let Some((_, c)) = clouds.iter().find(|(_, c)| c.deviation.is_some()) {
-                        let limit = gcad_cloud::colour::deviation_limit(c);
-                        Line::new()
-                            .legend("blue inside")
-                            .measured(format!("-{limit:.2}"))
-                            .legend("red outside")
-                            .measured(format!("+{limit:.2}"))
-                            .size(11.0)
-                            .show(ui);
-                    }
+                if style.by == gcad_cloud::ColourBy::Deviation
+                    && let Some((_, c)) = clouds.iter().find(|(_, c)| c.deviation.is_some())
+                {
+                    let limit = gcad_cloud::colour::deviation_limit(c);
+                    Line::new()
+                        .legend("blue inside")
+                        .measured(format!("-{limit:.2}"))
+                        .legend("red outside")
+                        .measured(format!("+{limit:.2}"))
+                        .size(11.0)
+                        .show(ui);
                 }            },
         );
         if style != self.cloud_style {
@@ -3161,7 +3161,7 @@ impl App {
         let units = self.units;
         let mut chosen = None;
         let mut close = false;
-        egui::Area::new(ui.id().with("focus"))
+        egui::Area::new(ui.scope_id().with("focus"))
             .order(egui::Order::Foreground)
             .fixed_pos(anchor + Vec2::new(14.0, 14.0))
             .constrain_to(rect)
@@ -3297,7 +3297,7 @@ impl App {
             .collect();
         visible.sort_by(|a, b| a.0.total_cmp(&b.0));
         let area = Rect::from_center_size(centre, Vec2::splat(size * 3.6));
-        let resp = ui.interact(area, ui.id().with("view cube"), Sense::click());
+        let resp = ui.interact(area, ui.scope_id().with("view cube"), Sense::click());
         let hover = resp.hover_pos();
         let p = ui.painter_at(rect);
         let mut chosen = None;
@@ -3345,7 +3345,7 @@ impl App {
                 cell,
             );
             let name = view.map_or("ortho", |(name, ..)| name);
-            let mut r = ui.interact(button, ui.id().with(("view", name)), Sense::click());
+            let mut r = ui.interact(button, ui.scope_id().with(("view", name)), Sense::click());
             over_buttons |= r.hovered();
             let on = view.is_none() && self.cam.ortho;
             let (fill, ink) = match (on, r.hovered()) {
@@ -4599,10 +4599,10 @@ fn build_shown(snapshot: &Snapshot, key: SceneKey, vars: &[(String, f64)]) -> Op
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if let Some(error) = self.sim_error.clone() {
-            if egui_bench::toast::toast(&ctx, "sim-error", &error, egui_bench::toast::Tone::Fault) {
-                self.sim_error = None;
-            }
+        if let Some(error) = self.sim_error.clone()
+            && egui_bench::toast::toast(&ctx, "sim-error", &error, egui_bench::toast::Tone::Fault)
+        {
+            self.sim_error = None;
         }
         self.dropped(&ctx);
         if let Some(path) = crate::host::take_open() {
@@ -4737,10 +4737,10 @@ fn run_document(
             #[allow(unused_mut)]
             let mut app = App::new(cc, path, query, line, vars);
             #[cfg(feature = "game-assets")]
-            if let Some((clip, time)) = _asset_pose {
-                if let Some(asset) = &mut app.asset {
-                    asset.initial_pose(clip, time);
-                }
+            if let Some((clip, time)) = _asset_pose
+                && let Some(asset) = &mut app.asset
+            {
+                asset.initial_pose(clip, time);
             }
             Ok(Box::new(app))
         }),

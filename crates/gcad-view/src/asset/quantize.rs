@@ -181,12 +181,12 @@ mod tests {
         let view = &doc["bufferViews"][accessor["bufferView"].as_u64().unwrap() as usize];
         let offset = 28 + length + view["byteOffset"].as_u64().unwrap_or(0) as usize;
         for vertex in
-            bytes[offset..offset + view["byteLength"].as_u64().unwrap() as usize].chunks_exact(8)
+            bytes[offset..offset + view["byteLength"].as_u64().unwrap() as usize].as_chunks::<8>().0.iter()
         {
             assert_eq!(
                 vertex
-                    .chunks_exact(2)
-                    .map(|v| u32::from(u16::from_le_bytes(v.try_into().unwrap())))
+                    .as_chunks::<2>().0.iter()
+                    .map(|v| u32::from(u16::from_le_bytes(*v)))
                     .sum::<u32>(),
                 65535
             );

@@ -197,7 +197,6 @@ mod tests {
                         translation: [2., 3., 4.],
                         ..Default::default()
                     },
-                    ..Default::default()
                 },
                 Node {
                     name: "unrelated".into(),

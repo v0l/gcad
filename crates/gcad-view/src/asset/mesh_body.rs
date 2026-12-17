@@ -240,8 +240,10 @@ mod tests {
 
     #[test]
     fn unskinned_vertices_bind_to_the_first_bone() {
-        let mut rig = Rig::default();
-        rig.skin = Some(vec![vec![], vec![(1, 2.0), (0, 2.0)]]);
+        let rig = Rig {
+            skin: Some(vec![vec![], vec![(1, 2.0), (0, 2.0)]]),
+            ..Default::default()
+        };
         let weights = joint_weights(&rig, 2).unwrap();
         assert_eq!(weights[0].weights, [1.0, 0.0, 0.0, 0.0]);
         assert_eq!(weights[1].joints[..2], [1, 0]);

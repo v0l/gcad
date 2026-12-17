@@ -563,7 +563,7 @@ pub fn pack(
         "atlas requires all vertices to be referenced"
     );
     let mut groups = BTreeMap::<usize, Chart>::new();
-    for i in 0..parent.len() {
+    for (i, uv_i) in uv.iter().enumerate().take(parent.len()) {
         let r = root(&mut parent, i);
         let chart = groups.entry(r).or_insert_with(|| Chart {
             vertices: Vec::new(),
@@ -575,9 +575,9 @@ pub fn pack(
             uv_offset: [0.; 2],
         });
         chart.vertices.push(i);
-        for k in 0..2 {
-            chart.source_min[k] = chart.source_min[k].min(uv[i][k]);
-            chart.source_max[k] = chart.source_max[k].max(uv[i][k]);
+        for (k, &value) in uv_i.iter().enumerate() {
+            chart.source_min[k] = chart.source_min[k].min(value);
+            chart.source_max[k] = chart.source_max[k].max(value);
         }
     }
     for (i, t) in mesh.triangles.iter().enumerate() {
@@ -839,10 +839,10 @@ mod tests {
                 );
                 assert!(
                     map.rgba
-                        .chunks_exact(4)
-                        .all(|p| p == [0; 4] || p == expected)
+                        .as_chunks::<4>().0.iter()
+                        .all(|p| *p == [0; 4] || *p == expected)
                 );
-                assert!(map.rgba.chunks_exact(4).any(|p| p == expected));
+                assert!(map.rgba.as_chunks::<4>().0.iter().any(|p| *p == expected));
             }
         }
         let chain = atlas.rebake_chain(&source, 5).unwrap();
