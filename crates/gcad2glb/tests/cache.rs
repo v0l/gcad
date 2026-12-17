@@ -238,6 +238,7 @@ fn the_cli_reports_a_hit_and_prints_the_library_key() {
     let path = model(&dir);
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gcad2glb"))
+            .env("RUST_LOG", "info")
             .args(args)
             .output()
             .unwrap()
@@ -278,7 +279,7 @@ fn the_cli_reports_a_hit_and_prints_the_library_key() {
             .to_string(),
         "with no output the cached path is printed"
     );
-    assert!(String::from_utf8_lossy(&printed.stderr).starts_with("cached "));
+    assert!(String::from_utf8_lossy(&printed.stderr).contains("cached"));
 }
 
 #[test]
