@@ -52,6 +52,34 @@ jobs:
             tar czf "$name.tar.gz" "$name"
             shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           fi
+      - name: versioned linux tarball
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=gcad-${GITHUB_REF_NAME}-${{ matrix.target }}
+          mkdir -p "dist/$name"
+          cp -r "dist/gcad-${{ matrix.target }}/." "dist/$name/"
+          cp packaging/linux/gcad.desktop "dist/$name/"
+          cp assets/icon-256.png "dist/$name/gcad.png"
+          cd dist
+          tar czf "$name.tar.gz" "$name"
+          rm -rf "$name"
+      - name: install cargo-deb
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+      - name: deb
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo deb -p gcad \
+            --target ${{ matrix.target }} \
+            --no-build \
+            --deb-version "${GITHUB_REF_NAME#v}" \
+            --output "dist/gcad-${GITHUB_REF_NAME}-${{ matrix.target }}.deb"
       - name: app bundle
         if: runner.os == 'macOS'
         shell: bash
@@ -101,6 +129,7 @@ jobs:
           if-no-files-found: error
           path: |
             dist/*.tar.gz
+            dist/*.deb
             dist/*.zip
             dist/*.dmg
             dist/*.msi
@@ -133,3 +162,18 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --notes-file notes.md
+      - uses: v0l/apt-publish@v1
+        if: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-rc') }}
+        with:
+          project: gcad
+          debs: dist/*.deb
+          user: ${{ secrets.APT_API_USER }}
+          password: ${{ secrets.APT_API_PASSWORD }}
+      - uses: v0l/aur-publish@v1
+        if: ${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-rc') }}
+        with:
+          package: gcad-bin
+          template: packaging/aur/PKGBUILD.in
+          x86_64-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/gcad-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz
+          aarch64-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/gcad-${{ github.ref_name }}-aarch64-unknown-linux-gnu.tar.gz
+          ssh-key: ${{ secrets.AUR_SSH_KEY }}

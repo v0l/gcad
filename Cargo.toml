@@ -88,6 +88,25 @@ serde_json.workspace = true
 lsp-server = "0.7"
 crossbeam-channel = "0.5"
 
+[package.metadata.deb]
+name = "gcad"
+maintainer = "v0l <kieran@harkin.me>"
+copyright = "v0l"
+license-file = ["LICENSE", "0"]
+section = "graphics"
+priority = "optional"
+depends = "$auto"
+extended-description = """\
+Parametric CAD written like G-code: one operation per line. Ships the gcad \
+command line tool and desktop viewer."""
+assets = [
+    ["target/release/gcad", "usr/bin/", "755"],
+    ["packaging/linux/gcad.desktop", "usr/share/applications/", "644"],
+    ["assets/icon-256.png", "usr/share/icons/hicolor/256x256/apps/gcad.png", "644"],
+    ["README.md", "usr/share/doc/gcad/README.md", "644"],
+    ["docs/format.md", "usr/share/doc/gcad/format.md", "644"],
+]
+
 [features]
 default = ["view", "game-assets"]
 view = ["dep:gcad-view"]

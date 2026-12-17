@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=gcad
+GenericName=Parametric CAD
+Comment=Parametric CAD written like G-code: one operation per line
+Exec=gcad
+Icon=gcad
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+Keywords=cad;3d;parametric;gcode;
