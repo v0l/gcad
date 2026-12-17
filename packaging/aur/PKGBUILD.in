@@ -1,0 +1,26 @@
+pkgname=gcad-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc='Parametric CAD written like G-code: one operation per line'
+arch=('x86_64' 'aarch64')
+url='https://github.com/v0l/gcad'
+license=('GPL-3.0-or-later')
+depends=(glibc gcc-libs)
+provides=('gcad')
+conflicts=('gcad')
+options=('!debug')
+_asset=gcad-v$pkgver
+source_x86_64=("$_asset-x86_64-unknown-linux-gnu.tar.gz::https://github.com/v0l/gcad/releases/download/v$pkgver/$_asset-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("$_asset-aarch64-unknown-linux-gnu.tar.gz::https://github.com/v0l/gcad/releases/download/v$pkgver/$_asset-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('@SHA256_X86_64@')
+sha256sums_aarch64=('@SHA256_AARCH64@')
+
+package() {
+    cd "$srcdir/$_asset-$CARCH-unknown-linux-gnu"
+    install -Dm755 gcad "$pkgdir/usr/bin/gcad"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/gcad-bin/LICENSE"
+    install -Dm644 gcad.desktop "$pkgdir/usr/share/applications/gcad.desktop"
+    install -Dm644 gcad.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/gcad.png"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/gcad/README.md"
+    install -Dm644 docs/format.md "$pkgdir/usr/share/doc/gcad/format.md"
+}
