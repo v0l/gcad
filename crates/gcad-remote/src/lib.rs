@@ -28,9 +28,14 @@ fn saved() -> Saved {
     let mut file = read_file_config();
     if let Some(token) = file.token.clone() {
         if store_token(&token).is_ok() {
-            file.token = None;
-            let _ = write_file_config(&file);
+            let mut cleaned = Saved {
+                server: file.server.clone(),
+                token: None,
+            };
+            let _ = write_file_config(&cleaned);
+            cleaned.token = Some(token);
             tracing::info!("moved the remote token from remote.toml to the credential store");
+            return cleaned;
         }
         return file;
     }
@@ -45,11 +50,24 @@ fn read_file_config() -> Saved {
         .unwrap_or_default()
 }
 
-fn entry() -> Result<keyring::Entry, keyring::Error> {
+fn entry() -> Result<std::sync::Arc<keyring::Entry>, keyring::Error> {
     if std::env::var_os("GCAD_NO_KEYRING").is_some() {
         return Err(keyring::Error::NoStorageAccess("GCAD_NO_KEYRING is set".into()));
     }
-    keyring::Entry::new("gcad-remote", &config_path().map(|p| p.display().to_string()).unwrap_or_default())
+    static ENTRIES: std::sync::Mutex<Vec<(String, std::sync::Arc<keyring::Entry>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let user = config_path().map(|p| p.display().to_string()).unwrap_or_default();
+    let mut entries = ENTRIES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, found)) = entries.iter().find(|(key, _)| *key == user) {
+        return Ok(found.clone());
+    }
+    let made = std::sync::Arc::new(keyring::Entry::new("gcad-remote", &user)?);
+    entries.push((user, made.clone()));
+    Ok(made)
+}
+
+pub fn use_memory_store() {
+    keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
 }
 
 fn store_token(token: &str) -> Result<(), keyring::Error> {
@@ -81,23 +99,17 @@ fn write_file_config(saved: &Saved) -> Result<PathBuf> {
 }
 
 fn save(server: &str, token: &str) -> Result<String> {
-    match store_token(token) {
-        Ok(()) => {
-            write_file_config(&Saved {
-                server: Some(server.to_string()),
-                token: None,
-            })?;
-            Ok("the platform credential store".to_string())
-        }
-        Err(e) => {
-            tracing::warn!("credential store unavailable ({e}), keeping the token in remote.toml");
-            let path = write_file_config(&Saved {
-                server: Some(server.to_string()),
-                token: Some(token.to_string()),
-            })?;
-            Ok(path.display().to_string())
-        }
-    }
+    store_token(token).map_err(|e| {
+        anyhow!(
+            "the platform credential store is not available ({e}); nothing was saved. \
+             Set GCAD_SIMS_TOKEN in the environment instead"
+        )
+    })?;
+    write_file_config(&Saved {
+        server: Some(server.to_string()),
+        token: None,
+    })?;
+    Ok("the platform credential store".to_string())
 }
 
 fn server_of(given: Option<&str>) -> String {

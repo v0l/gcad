@@ -125,7 +125,7 @@ fn the_overview_reads_account_jobs_and_runners() {
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", &config);
         std::env::remove_var("GCAD_SIMS_TOKEN");
-        std::env::set_var("GCAD_NO_KEYRING", "1");
+        remote::use_memory_store();
     }
     let runners = vec![
         runner("old", "0.1.0", true, 0),
@@ -158,7 +158,7 @@ fn the_overview_reads_account_jobs_and_runners() {
         (made.id.as_str(), made_on.as_str()),
         ("acct-new", server.as_str())
     );
-    assert!(path.starts_with(config.to_str().unwrap()) && remote::has_account());
+    assert!(path.contains("credential store") && remote::has_account());
     let again = remote::create_account(None).expect_err("a second account");
     assert!(
         format!("{again:#}").contains("already an account"),
