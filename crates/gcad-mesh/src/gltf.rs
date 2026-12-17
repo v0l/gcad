@@ -422,9 +422,9 @@ fn emit_fur(
         let positions = flat(quads.positions.iter().map(|p| y_up(*p)));
         let mut normals = Vec::new();
         let mut uvs = Vec::new();
-        for c in 0..cards.len() {
+        for surface in cards.surface.iter().take(cards.len()) {
             for _ in 0..4 {
-                normals.push(cards.surface[c]);
+                normals.push(*surface);
             }
             uvs.extend([0.0f32, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
         }

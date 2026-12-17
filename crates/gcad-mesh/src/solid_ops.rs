@@ -254,8 +254,8 @@ impl Solids {
         }
         let open = match args.optional_number("open", scope)? {
             None => false,
-            Some(v) if v == 0.0 => false,
-            Some(v) if v == 1.0 => true,
+            Some(0.0) => false,
+            Some(1.0) => true,
             Some(v) => bail!("give `open=1` for a wall without caps, got open={v}"),
         };
         if open && regions.iter().any(|r| !r.holes.is_empty()) {

@@ -243,7 +243,7 @@ pub fn roof_shell(footprint: &[P2], planes: &[Plane], thickness: f64) -> Result<
     if planes.is_empty() {
         return Err("a roof needs at least one roof plane".into());
     }
-    if !(thickness > 0.0) {
+    if thickness.is_nan() || thickness <= 0.0 {
         return Err("a roof's thickness must be above zero".into());
     }
     let ring = ccw_ring(footprint.to_vec());
@@ -668,7 +668,7 @@ pub fn dormer_shell(
         add(add(at, scale(side, -half)), scale(up, reach)),
     ];
     let eave = lowest(&host_top, at).at(at) + front;
-    let own = vec![
+    let own = [
         Plane::rising_from(corners[0], corners[3], eave, pitch),
         Plane::rising_from(corners[2], corners[1], eave, pitch),
     ];
@@ -1060,6 +1060,13 @@ mod tests {
         let slope = 3000.0 * 2f64.sqrt();
         assert!((shell.volume() - 2.0 * 8000.0 * slope * 200.0).abs() < 1.0e-3);
         assert!((top(&shell) - (5700.0 + 200.0 * 2f64.sqrt())).abs() < 1.0e-9);
+    }
+
+    #[test]
+    fn a_nan_thickness_is_refused() {
+        let ring = rect(8000.0, 6000.0);
+        let planes = gable_planes(&ring, 2700.0, 45.0, (1.0, 0.0));
+        assert!(roof_shell(&ring, &planes, f64::NAN).is_err());
     }
 
     #[test]

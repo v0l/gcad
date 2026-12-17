@@ -1,4 +1,5 @@
 pub type P2 = (f64, f64);
+pub type Banded = (Vec<(P2, f64)>, Option<Vec<(P2, f64)>>);
 
 const EPS: f64 = 1.0e-6;
 
@@ -272,7 +273,7 @@ impl Chain {
         start: Option<Cut>,
         end: Option<Cut>,
         piers: &[Pier],
-    ) -> (Vec<(P2, f64)>, Option<Vec<(P2, f64)>>) {
+    ) -> Banded {
         let right = self.offset(lo, start, end);
         let left = self.with_piers(self.offset(hi, start, end), hi, piers);
         if self.closed {

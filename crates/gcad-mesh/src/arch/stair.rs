@@ -135,7 +135,7 @@ pub fn hull(mut points: Vec<P2>) -> Vec<P2> {
 pub fn split_treads(total: usize, turns: usize, steps_in_turns: usize) -> Result<Vec<usize>, String> {
     let left = total
         .checked_sub(turns * steps_in_turns)
-        .filter(|n| *n >= turns + 1)
+        .filter(|n| *n > turns)
         .ok_or_else(|| format!("{total} treads are too few for {turns} turns"))?;
     let flights = turns + 1;
     Ok((0..flights)

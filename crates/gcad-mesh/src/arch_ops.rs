@@ -561,7 +561,7 @@ impl ArchOps {
         } else if !(pitch > 0.0 && pitch < 90.0) {
             bail!("a {kind} roof needs `pitch=` above 0 and under 90");
         }
-        if !(thickness > 0.0) || overhang < 0.0 {
+        if thickness.is_nan() || thickness <= 0.0 || overhang < 0.0 {
             bail!("a roof's thickness must be above zero and its overhang not below zero");
         }
         let ridge = ridge.unwrap_or_else(|| roof::longest_edge(&outline));
@@ -635,7 +635,7 @@ impl ArchOps {
         let _ = sideways;
         let mut mesh = Mesh::default();
         let part = mesh.part_index(&material);
-        let mut flight = |start: P2, d: P2, z0: f64, treads: usize, mesh: &mut Mesh| {
+        let flight = |start: P2, d: P2, z0: f64, treads: usize, mesh: &mut Mesh| {
             let profile = flight_profile(&s, treads, 0.0, STAIR_WAIST);
             extrude(mesh, part, &profile, &[], (0.0, width), &|p, u| {
                 let q = plan(start, d, p.0, u);

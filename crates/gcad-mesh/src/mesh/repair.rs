@@ -139,9 +139,9 @@ impl Mesh {
                     continue;
                 }
                 let best = sizes.iter().max_by_key(|(r, n)| (**n, **r)).map(|(r, _)| *r);
-                for x in 0..faces.len() {
+                for (x, face) in faces.iter().enumerate() {
                     if Some(root(&mut group, x)) != best {
-                        drop.insert(faces[x]);
+                        drop.insert(*face);
                     }
                 }
             }

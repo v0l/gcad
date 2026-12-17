@@ -214,9 +214,9 @@ impl Solid {
         let mut inside = vec![false; dims[0] * dims[1] * dims[2]];
         for (col, zs) in hits.iter_mut().enumerate() {
             zs.sort_by(f64::total_cmp);
-            for pair in zs.chunks_exact(2) {
-                let k0 = ((pair[0] - lo[2]) / cell - 0.5).ceil().max(0.0) as usize;
-                let k1 = ((pair[1] - lo[2]) / cell - 0.5).floor();
+            for &[z0, z1] in zs.as_chunks::<2>().0 {
+                let k0 = ((z0 - lo[2]) / cell - 0.5).ceil().max(0.0) as usize;
+                let k1 = ((z1 - lo[2]) / cell - 0.5).floor();
                 if k1 < 0.0 {
                     continue;
                 }

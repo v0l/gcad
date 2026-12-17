@@ -545,7 +545,7 @@ impl Scene {
         }
         let mesh = self.sculpted("plate")?;
         let vertices = mesh.positions.len();
-        if mesh.parts.iter().any(|p| *p == name) {
+        if mesh.parts.contains(&name) {
             bail!("the mesh already has a part `{name}`");
         }
         let weighting = mesh::Weighting {
