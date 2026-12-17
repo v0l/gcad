@@ -800,7 +800,7 @@ enum PartsAction {
 
 #[derive(Subcommand)]
 enum RemoteAction {
-    /// Make an account and keep its token in ~/.config/gcad/remote.toml
+    /// Make an account and keep its token in the platform credential store (GCAD_SIMS_TOKEN for headless runners)
     Signup {
         #[arg(long)]
         server: Option<String>,

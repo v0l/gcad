@@ -622,7 +622,9 @@ fn column_spans(
         })
         .collect();
     hits.sort_by(f64::total_cmp);
-    hits.chunks_exact(2)
+    hits.as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| (pair[0], pair[1]))
         .collect()
 }

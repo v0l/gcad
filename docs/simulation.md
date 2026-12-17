@@ -62,7 +62,7 @@ the site and `gcad remote runners` list them with their GPU, measured FP32 TFLOP
 bandwidth (`gcad gpu-bench`, hidden, measures both), video memory and CPU.
 
 ```sh
-gcad remote signup                  # make an account, keep its token in ~/.config/gcad/remote.toml
+gcad remote signup                  # make an account; the token goes to the platform credential store via the keyring crate (MIT OR Apache-2.0, 3.6.3, newest 4.2.0 released Aug 2026), never a file. With no store (a headless box) signup and login fail and save nothing: set GCAD_SIMS_TOKEN instead. An old token in remote.toml is moved to the store on first use
 gcad remote account                 # its id, balance and price; buy credit at https://apexstrata.ie/shop/gcad-sim-credit/ with the id
 gcad sim wind.gsim --remote         # build here, solve there, write wind.result.bin here
 gcad sim wind.gsim --remote --max-minutes 20
