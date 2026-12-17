@@ -202,7 +202,7 @@ fn gcad2glb_tool() -> std::path::PathBuf {
 }
 
 fn light_gcad2glb_tool() -> std::path::PathBuf {
-    built_gcad2glb("gcad2glb-light", &["--no-default-features"])
+    built_gcad2glb("gcad2glb-light", &["--no-default-features", "--features", "cli"])
 }
 
 fn built_gcad2glb(dir: &str, flags: &[&str]) -> std::path::PathBuf {
