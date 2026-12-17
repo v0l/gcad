@@ -18,7 +18,7 @@ doc gcad_version: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 doc gcad_view: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 doc gcad_web: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/arch_mesh.rs arch_mesh: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-tests/arch.rs arch: ok. 165 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
+tests/arch.rs arch: ok. 166 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
 tests/assembly_hierarchy.rs assembly_hierarchy: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/assembly.rs assembly: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/assets.rs assets: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
@@ -55,6 +55,7 @@ tests/mesh.rs mesh: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered o
 tests/ops_doc.rs ops_doc: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/output.rs output: ok. 28 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
 tests/parse.rs parse: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+tests/print_guard.rs print_guard: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/progress.rs progress: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/remote_job.rs remote_job: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/remote_overview.rs remote_overview: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
