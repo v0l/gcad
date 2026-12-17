@@ -6,6 +6,9 @@ use crate::geometry;
 use crate::model::Model;
 use anyhow::{Result, bail};
 
+type Score = (f64, usize, f64, usize);
+type PieceKey = fn(&Piece) -> (f64, f64);
+
 const EPS: f64 = 1.0e-6;
 
 /// A flat part to cut: its two face sizes (`length` the longer) and thickness.
@@ -269,7 +272,7 @@ pub fn nest(pieces: Vec<Piece>, options: Options) -> Result<Layout> {
         }
     }
     let n = pieces.len();
-    let keys: [fn(&Piece) -> (f64, f64); 5] = [
+    let keys: [PieceKey; 5] = [
         |p| (p.length * p.width, p.length),
         |p| (p.length, p.width),
         |p| (p.width, p.length),
@@ -292,9 +295,9 @@ pub fn nest(pieces: Vec<Piece>, options: Options) -> Result<Layout> {
             order
         })
         .collect();
-    let mut best: Option<(Vec<Stock>, (f64, usize, f64, usize))> = None;
-    let mut try_all =
-        |sequence: &[usize], best: &mut Option<(Vec<Stock>, (f64, usize, f64, usize))>| {
+    let mut best: Option<(Vec<Stock>, Score)> = None;
+    let try_all =
+        |sequence: &[usize], best: &mut Option<(Vec<Stock>, Score)>| {
             for order in &orders {
                 for split in [
                     Split::Shorter,

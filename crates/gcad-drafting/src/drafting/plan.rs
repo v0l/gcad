@@ -106,28 +106,28 @@ pub(super) fn polygons(loops: Vec<Vec<P2>>) -> Vec<Polygon> {
             .collect()
     };
     let mut out: Vec<(usize, Polygon)> = Vec::new();
-    for i in 0..loops.len() {
+    for (i, ring) in loops.iter().enumerate() {
         if containers(i).len() % 2 == 0 {
             out.push((
                 i,
                 Polygon {
-                    outer: loops[i].clone(),
+                    outer: ring.clone(),
                     holes: Vec::new(),
                 },
             ));
         }
     }
-    for i in 0..loops.len() {
+    for (i, ring) in loops.iter().enumerate() {
         let c = containers(i);
         if c.len() % 2 == 1 {
             let owner = c
                 .into_iter()
                 .filter(|j| out.iter().any(|(k, _)| k == j))
                 .min_by(|a, b| areas[*a].total_cmp(&areas[*b]));
-            if let Some(owner) = owner {
-                if let Some((_, polygon)) = out.iter_mut().find(|(k, _)| *k == owner) {
-                    polygon.holes.push(loops[i].clone());
-                }
+            if let Some(owner) = owner
+                && let Some((_, polygon)) = out.iter_mut().find(|(k, _)| *k == owner)
+            {
+                polygon.holes.push(ring.clone());
             }
         }
     }

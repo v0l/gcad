@@ -99,14 +99,14 @@ pub fn hatch_marks(rings: &[Vec<(f64, f64)>], pattern: &Pattern, stretch: f64) -
                 }
             }
             hits.sort_by(f64::total_cmp);
-            for pair in hits.chunks_exact(2) {
+            for &[start, end] in hits.as_chunks::<2>().0 {
                 let at = |w: f64| {
                     (
                         direction.0 * w + normal.0 * c,
                         direction.1 * w + normal.1 * c,
                     )
                 };
-                strokes.push(vec![at(pair[0]), at(pair[1])]);
+                strokes.push(vec![at(start), at(end)]);
             }
         }
         if !strokes.is_empty() {

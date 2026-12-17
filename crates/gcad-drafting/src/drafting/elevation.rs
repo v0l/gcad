@@ -8,6 +8,7 @@ use monstertruck::modeling::*;
 use std::collections::HashMap;
 
 type Key = [i64; 3];
+type ElevationGroup = (f64, usize, Vec<Vec<(f64, f64)>>);
 
 const PIXEL: f64 = 0.5;
 const SMOOTH: f64 = 0.978;
@@ -345,7 +346,7 @@ fn face_marks(
         let root = find(&mut parent, i);
         members.entry(root).or_default().push(i);
     }
-    let mut groups: Vec<(f64, usize, Vec<Vec<(f64, f64)>>)> = Vec::new();
+    let mut groups: Vec<ElevationGroup> = Vec::new();
     for tris_in in members.values() {
         let mut directed: HashMap<(Key, Key), bool> = HashMap::new();
         let mut at: HashMap<Key, (f64, f64)> = HashMap::new();
@@ -373,10 +374,10 @@ fn face_marks(
             let mut from = a;
             let mut to = b;
             loop {
-                if let Some(v) = next.get_mut(&from) {
-                    if let Some(pos) = v.iter().position(|k| *k == to) {
-                        v.swap_remove(pos);
-                    }
+                if let Some(v) = next.get_mut(&from)
+                    && let Some(pos) = v.iter().position(|k| *k == to)
+                {
+                    v.swap_remove(pos);
                 }
                 if to == a {
                     break;
@@ -430,19 +431,19 @@ fn face_marks(
                 .get(&info.material)
                 .cloned()
                 .unwrap_or_else(|| default_pattern(&info.material).to_string());
-            if area >= HATCH_MIN_AREA {
-                if let Some(p) = pattern(&name) {
-                    let strokes = hatch_marks(&loops, p, HATCH_STRETCH);
-                    if !strokes.is_empty() {
-                        marks.push(group(
-                            &format!("hatch {name}"),
-                            vec![
-                                ("material", info.material.clone()),
-                                ("layer", info.layer.to_string()),
-                            ],
-                            strokes,
-                        ));
-                    }
+            if area >= HATCH_MIN_AREA
+                && let Some(p) = pattern(&name)
+            {
+                let strokes = hatch_marks(&loops, p, HATCH_STRETCH);
+                if !strokes.is_empty() {
+                    marks.push(group(
+                        &format!("hatch {name}"),
+                        vec![
+                            ("material", info.material.clone()),
+                            ("layer", info.layer.to_string()),
+                        ],
+                        strokes,
+                    ));
                 }
             }
         }

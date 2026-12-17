@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+type LabelOffset = (f64, String);
+
 pub fn is_drawing(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("gdwg"))
@@ -183,10 +185,10 @@ pub fn run_source(path: &Path, source: &str, vars: &[(String, f64)]) -> Result<D
             break;
         }
     }
-    if let Err(error) = state.flush_labels() {
-        if let Some(line) = state.label_line.clone() {
-            state.drawing.steps.push((line, Err(error)));
-        }
+    if let Err(error) = state.flush_labels()
+        && let Some(line) = state.label_line.clone()
+    {
+        state.drawing.steps.push((line, Err(error)));
     }
     let count = state.drawing.sheets.len();
     state.fill_lists();
@@ -419,8 +421,7 @@ impl State {
             "sheet" => self.op_sheet(line),
             "view" => self.op_view(line, false),
             "section" if Self::is_building_section(line) => {
-                let result = self.op_building_section(line);
-                result
+                self.op_building_section(line)
             }
             "section" => self.op_view(line, true),
             "dims" => self.op_dims(line),
@@ -1259,7 +1260,7 @@ impl State {
         })
     }
 
-    fn anchors_of(&self, target: &str) -> Result<(Vec<annotate::Anchor2>, Vec<(f64, String)>)> {
+    fn anchors_of(&self, target: &str) -> Result<(Vec<annotate::Anchor2>, Vec<LabelOffset>)> {
         let frame = self.frame()?.clone();
         let spot = |p: Point3, radius: f64| annotate::Anchor2 {
             at: frame.paper(frame.uv(p)),
