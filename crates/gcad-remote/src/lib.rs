@@ -25,28 +25,79 @@ fn config_path() -> Option<PathBuf> {
 }
 
 fn saved() -> Saved {
+    let mut file = read_file_config();
+    if let Some(token) = file.token.clone() {
+        if store_token(&token).is_ok() {
+            file.token = None;
+            let _ = write_file_config(&file);
+            tracing::info!("moved the remote token from remote.toml to the credential store");
+        }
+        return file;
+    }
+    file.token = load_token();
+    file
+}
+
+fn read_file_config() -> Saved {
     config_path()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| toml::from_str(&t).ok())
         .unwrap_or_default()
 }
 
-fn save(server: &str, token: &str) -> Result<PathBuf> {
+fn entry() -> Result<keyring::Entry, keyring::Error> {
+    if std::env::var_os("GCAD_NO_KEYRING").is_some() {
+        return Err(keyring::Error::NoStorageAccess("GCAD_NO_KEYRING is set".into()));
+    }
+    keyring::Entry::new("gcad-remote", &config_path().map(|p| p.display().to_string()).unwrap_or_default())
+}
+
+fn store_token(token: &str) -> Result<(), keyring::Error> {
+    let entry = entry()?;
+    entry.set_password(token)?;
+    match entry.get_password() {
+        Ok(back) if back == token => Ok(()),
+        Ok(_) => Err(keyring::Error::NoEntry),
+        Err(e) => Err(e),
+    }
+}
+
+fn load_token() -> Option<String> {
+    entry().ok()?.get_password().ok()
+}
+
+fn write_file_config(saved: &Saved) -> Result<PathBuf> {
     let path = config_path().ok_or_else(|| anyhow!("there is no HOME to keep the token in"))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let text = toml::to_string(&Saved {
-        server: Some(server.to_string()),
-        token: Some(token.to_string()),
-    })?;
-    std::fs::write(&path, text)?;
+    std::fs::write(&path, toml::to_string(saved)?)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(path)
+}
+
+fn save(server: &str, token: &str) -> Result<String> {
+    match store_token(token) {
+        Ok(()) => {
+            write_file_config(&Saved {
+                server: Some(server.to_string()),
+                token: None,
+            })?;
+            Ok("the platform credential store".to_string())
+        }
+        Err(e) => {
+            tracing::warn!("credential store unavailable ({e}), keeping the token in remote.toml");
+            let path = write_file_config(&Saved {
+                server: Some(server.to_string()),
+                token: Some(token.to_string()),
+            })?;
+            Ok(path.display().to_string())
+        }
+    }
 }
 
 fn server_of(given: Option<&str>) -> String {
@@ -175,7 +226,7 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
-pub fn create_account(server: Option<&str>) -> Result<(proto::NewAccount, String, PathBuf)> {
+pub fn create_account(server: Option<&str>) -> Result<(proto::NewAccount, String, String)> {
     if saved().token.is_some() && server.is_none() {
         bail!(
             "there is already an account in {}; `gcad remote account` shows it",
@@ -196,7 +247,7 @@ pub fn create_account(server: Option<&str>) -> Result<(proto::NewAccount, String
 pub fn signup(server: Option<&str>) -> Result<()> {
     let (made, server, path) = create_account(server)?;
     println!("account {} on {server}", made.id);
-    println!("token saved in {}", path.display());
+    println!("token saved in {path}");
     println!(
         "top it up at {} with that account id, then run `gcad sim FILE --remote`",
         proto::DEFAULT_SHOP
@@ -208,7 +259,7 @@ pub fn login(token: &str, server: Option<&str>) -> Result<()> {
     let server = server_of(server);
     let path = save(&server, token)?;
     let me: proto::Account = Client::open()?.get("account")?;
-    println!("account {} on {server}, saved in {}", me.id, path.display());
+    println!("account {} on {server}, saved in {path}", me.id);
     Ok(())
 }
 

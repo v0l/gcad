@@ -19,6 +19,7 @@ fn gcad(sandbox: &PathBuf, args: &[&str]) -> Output {
         .env_remove("GCAD_LOG")
         .env_remove("RUST_LOG")
         .env("GCAD_SIMS_TOKEN", CANARY)
+        .env("GCAD_NO_KEYRING", "1")
         .output()
         .expect("gcad runs")
 }
