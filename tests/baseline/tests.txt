@@ -52,6 +52,8 @@ tests/lsp.rs lsp: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/manifest.rs manifest: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/mesh_brep_parity.rs mesh_brep_parity: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/mesh.rs mesh: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+tests/nan_inputs.rs nan_inputs: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+tests/nan.rs nan: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/ops_doc.rs ops_doc: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/output.rs output: ok. 28 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
 tests/parse.rs parse: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
@@ -59,6 +61,7 @@ tests/print_guard.rs print_guard: ok. 1 passed; 0 failed; 0 ignored; 0 measured;
 tests/progress.rs progress: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/remote_job.rs remote_job: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/remote_overview.rs remote_overview: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+tests/remote_token.rs remote_token: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/revision.rs revision: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/rig.rs rig: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/segment.rs segment: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
@@ -81,7 +84,7 @@ unittests gcad_drafting: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filter
 unittests gcad_geom: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 unittests gcad_host: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 unittests gcad_log: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-unittests gcad_mesh: ok. 84 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+unittests gcad_mesh: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 unittests gcad_mesh_viewer: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 unittests gcad: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 unittests gcad: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
