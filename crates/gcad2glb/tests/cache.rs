@@ -238,7 +238,7 @@ fn the_cli_reports_a_hit_and_prints_the_library_key() {
     let path = model(&dir);
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gcad2glb"))
-            .env("RUST_LOG", "info")
+            .env_remove("RUST_LOG")
             .args(args)
             .output()
             .unwrap()
@@ -251,6 +251,10 @@ fn the_cli_reports_a_hit_and_prints_the_library_key() {
     );
     let first = run(&["--height", "1", "--cache", c, p, o.to_str().unwrap()]);
     assert!(first.status.success(), "{first:?}");
+    assert!(
+        String::from_utf8_lossy(&first.stderr).contains("built"),
+        "{first:?}"
+    );
     assert!(!String::from_utf8_lossy(&first.stderr).contains("cached"));
     let second = run(&["--height", "1", "--cache", c, p, o.to_str().unwrap()]);
     assert!(

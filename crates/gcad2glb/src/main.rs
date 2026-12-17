@@ -107,17 +107,18 @@ impl Parsed {
     }
 }
 
+fn report_cache(got: Got, file: &std::path::Path) {
+    let verdict = if got == Got::Hit { "cached" } else { "built" };
+    eprintln!("{verdict} {}", file.display());
+}
+
 fn convert(args: &[String]) -> Result<ExitCode, String> {
     let parsed = parse(args, &["--cache"], &[])?;
     if let (Some(dir), [input]) = (parsed.flag("--cache"), parsed.positional.as_slice()) {
         return Ok(
             match AssetCache::new(dir).get_or_build_path(input, &parsed.options) {
                 Ok((file, got)) => {
-                    tracing::info!(
-                        file = %file.display(),
-                        "{}",
-                        if got == Got::Hit { "cached" } else { "built" }
-                    );
+                    report_cache(got, &file);
                     println!("{}", file.display());
                     ExitCode::SUCCESS
                 }
@@ -136,9 +137,7 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
             match AssetCache::new(dir).get_or_build_path(input, &parsed.options) {
                 Ok((file, got)) => match std::fs::copy(&file, output) {
                     Ok(_) => {
-                        if got == Got::Hit {
-                            tracing::info!(file = %file.display(), "cached");
-                        }
+                        report_cache(got, &file);
                         ExitCode::SUCCESS
                     }
                     Err(e) => fail(&format!("{output}: {e}")),
@@ -200,12 +199,12 @@ fn bake(args: &[String]) -> Result<ExitCode, String> {
     }
     Ok(match cache::bake(&src, &out, |_| Some(options.clone())) {
         Ok(baked) => {
-            tracing::info!(
-                files = baked.index.entries.len(),
-                built = baked.built.len(),
-                unchanged = baked.reused.len(),
-                removed = baked.removed,
-                "baked"
+            eprintln!(
+                "baked {} files, {} built, {} unchanged, {} removed",
+                baked.index.entries.len(),
+                baked.built.len(),
+                baked.reused.len(),
+                baked.removed
             );
             ExitCode::SUCCESS
         }
