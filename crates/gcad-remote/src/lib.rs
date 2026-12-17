@@ -407,6 +407,7 @@ pub fn simulate(
     });
     let job = match existing {
         Some(job) => {
+            tracing::info!(job = %job.id, state = job.state.name(), "picking up job");
             eprintln!("picking up job {} ({})", job.id, job.state.name());
             job
         }
@@ -444,6 +445,7 @@ fn submit(
     let run = build()?;
     let spec = crate::sim::spec(&run.model).context("a .gsim file runs as a simulation")?;
     let packed = crate::sim::job::pack(spec, stamp.to_vec())?;
+    tracing::info!(file = %file.display(), kilobytes = packed.len().div_ceil(1024), server = %client.server, "sending job");
     eprintln!(
         "sending {} ({} kB) to {}",
         file.display(),

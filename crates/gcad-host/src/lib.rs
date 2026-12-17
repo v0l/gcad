@@ -3,6 +3,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 pub mod progress;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod store;
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod virtual_reads;
@@ -247,32 +249,14 @@ mod files {
 
     pub fn built(_seconds: f64) {}
 
-    fn settings_path() -> Option<PathBuf> {
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-        Some(base.join("gcad").join("view.toml"))
-    }
-
-    fn settings() -> toml::Table {
-        settings_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| t.parse().ok())
-            .unwrap_or_default()
-    }
-
     pub fn setting(name: &str) -> Option<String> {
-        settings().get(name)?.as_str().map(str::to_string)
+        crate::store::Store::open()?.get(name)
     }
 
     pub fn set_setting(name: &str, value: &str) {
-        let Some(path) = settings_path() else { return };
-        let mut table = settings();
-        table.insert(name.to_string(), value.into());
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if let Some(store) = crate::store::Store::open() {
+            let _ = store.set(name, value);
         }
-        let _ = std::fs::write(path, table.to_string());
     }
 }
 

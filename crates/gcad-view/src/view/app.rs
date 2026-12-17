@@ -3835,7 +3835,7 @@ impl App {
                 self.open_here(working.clone(), ctx);
                 self.viewing = Some((r.label(), working));
             }
-            Err(e) => eprintln!("gcad: revision {}: {e}", r.short),
+            Err(e) => tracing::error!(revision = %r.short, "opening the revision failed: {e}"),
         }
     }
 

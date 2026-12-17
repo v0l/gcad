@@ -1,0 +1,16 @@
+[package]
+name = "gcad-log"
+description = "gcad logging: one tracing facade, a rotating file in the data directory, a crash hook and the log commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+gcad-host.workspace = true
+gcad-version.workspace = true
+anyhow.workspace = true
+file-rotate = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

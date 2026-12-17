@@ -13,6 +13,7 @@ gcad-cloud.workspace = true
 gcad-drafting.workspace = true
 gcad-geom.workspace = true
 gcad-host.workspace = true
+tracing = "0.1"
 gcad-mesh = { workspace = true, features = ["parallel"] }
 gcad-parse.workspace = true
 gcad-plot.workspace = true

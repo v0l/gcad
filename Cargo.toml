@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [workspace]
-members = [".", "web", "sims-proto", "crates/gcad-calc", "crates/gcad-parse", "crates/gcad-geom", "crates/gcad-host", "crates/gcad-plot", "crates/gcad-version", "crates/gcad-brep", "crates/gcad-render", "crates/gcad-drafting", "crates/gcad-sim", "crates/gcad-remote", "crates/gcad-view", "crates/gcad2glb", "crates/gcad-mesh", "crates/gcad-mesh-viewer", "crates/gcad-cloud"]
+members = [".", "web", "sims-proto", "crates/gcad-calc", "crates/gcad-parse", "crates/gcad-geom", "crates/gcad-host", "crates/gcad-plot", "crates/gcad-version", "crates/gcad-brep", "crates/gcad-render", "crates/gcad-drafting", "crates/gcad-sim", "crates/gcad-remote", "crates/gcad-view", "crates/gcad2glb", "crates/gcad-mesh", "crates/gcad-mesh-viewer", "crates/gcad-cloud", "crates/gcad-log"]
 
 [workspace.package]
 version = "0.8.0"
@@ -31,6 +31,7 @@ gcad-sims-proto = { path = "sims-proto" }
 gcad-version = { path = "crates/gcad-version" }
 gcad-mesh = { path = "crates/gcad-mesh" }
 gcad-cloud = { path = "crates/gcad-cloud" }
+gcad-log = { path = "crates/gcad-log" }
 anyhow = "1.0.104"
 bitcode = { version = "0.6", features = ["serde"] }
 epaint_default_fonts = "0.35"
@@ -72,6 +73,8 @@ gcad-host.workspace = true
 gcad-plot.workspace = true
 gcad-brep.workspace = true
 gcad-cloud.workspace = true
+gcad-log.workspace = true
+tracing = "0.1"
 gcad-render.workspace = true
 gcad-drafting.workspace = true
 gcad-sim.workspace = true

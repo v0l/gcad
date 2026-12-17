@@ -175,6 +175,12 @@ the shared format rules and the traps, then one file in `skills/gcad/references/
 (parts, assemblies, simulation, drawings, meshes and so on). It ships in every release archive;
 link the `skills/gcad` directory into your agent's skills folder.
 
+## Logging and settings
+
+Every run except `lsp`, `log` and `config` writes a rotating log to `<data dir>/gcad/logs/gcad.log` (`gcad log path`), with a startup block (version, platform, paths, settings with secrets redacted), a start and end line with the duration for the command, the cause chain of a failure, and a backtrace on a panic. `tracing` is the facade, `tracing-subscriber` formats it and `file-rotate` rotates the file. The file level is `info`, set by `GCAD_LOG` or `gcad log level <off|error|warn|info|debug|trace>`, which keeps it in the settings store and is read at the next start. The console level is `RUST_LOG`, default `warn`. `gcad log tail|export` read the files.
+
+Viewer settings live in one TOML store, `<config dir>/gcad/view.toml` with a `schema` key and a migration, behind `gcad_host::store::Store` (get, set, list, migrate). It reuses the file format the viewer already wrote, so there is no second engine. `config.toml` in the same directory only seeds an empty store once. `gcad config get|set|list|export|import|path` change it without the window; secret names are redacted and never exported. `GCAD_CONFIG_DIR` and `GCAD_DATA_DIR` move both directories, which the tests use.
+
 ## Building
 
 The kernel is a fork of [monstertruck](https://github.com/v0l/monstertruck) with fillet and

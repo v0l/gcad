@@ -12,6 +12,7 @@ gcad-brep.workspace = true
 gcad-sim.workspace = true
 gcad-sims-proto.workspace = true
 gcad-version.workspace = true
+tracing = "0.1"
 anyhow.workspace = true
 flate2.workspace = true
 serde.workspace = true

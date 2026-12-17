@@ -595,6 +595,16 @@ enum Command {
     Docs,
     /// Serve the Language Server Protocol on stdio: diagnostics as `check` reports them, document symbols and op hover
     Lsp,
+    /// Read the persistent log: gcad log path|tail|export|level
+    Log {
+        #[command(subcommand)]
+        action: LogAction,
+    },
+    /// Read and change the settings store: gcad config get|set|list|export|import|path
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
     /// Open the file in a window that rebuilds whenever it is saved
     View {
         file: Option<String>,
@@ -605,6 +615,90 @@ enum Command {
         #[arg(long)]
         line: Option<usize>,
     },
+}
+
+#[derive(Subcommand)]
+enum LogAction {
+    /// Print the log file path
+    Path,
+    /// Print the last lines of the log
+    Tail {
+        #[arg(short = 'n', long, default_value_t = 20)]
+        lines: usize,
+    },
+    /// Write the whole log (rotated files included) to a file
+    Export { output: std::path::PathBuf },
+    /// Show the file log level, or keep a new one in the settings store: off error warn info debug trace
+    Level { level: Option<String> },
+}
+
+#[derive(Subcommand)]
+enum ConfigAction {
+    /// Print one setting
+    Get { name: String },
+    /// Keep a setting in the store
+    Set { name: String, value: String },
+    /// Print every setting, secrets redacted
+    List,
+    /// Print the settings as TOML, secrets left out
+    Export,
+    /// Read settings from a TOML file into the store
+    Import { input: std::path::PathBuf },
+    /// Print the store path and schema version
+    Path,
+}
+
+fn log_command(action: LogAction) -> Result<()> {
+    match action {
+        LogAction::Path => {
+            let path = gcad_log::log_path().ok_or_else(|| anyhow!("there is no data directory"))?;
+            println!("{}", path.display());
+        }
+        LogAction::Tail { lines } => {
+            for line in gcad_log::tail(lines)? {
+                println!("{line}");
+            }
+        }
+        LogAction::Export { output } => {
+            let count = gcad_log::export(&output)?;
+            println!("wrote {count} lines to {}", output.display());
+        }
+        LogAction::Level { level: Some(level) } => {
+            gcad_log::set_level(&level)?;
+            println!("log level {level}");
+        }
+        LogAction::Level { level: None } => println!("{}", gcad_log::current_level()),
+    }
+    Ok(())
+}
+
+fn config_command(action: ConfigAction) -> Result<()> {
+    use gcad_host::store::{Store, is_secret};
+    let store = Store::open().ok_or_else(|| anyhow!("there is no config directory"))?;
+    match action {
+        ConfigAction::Get { name } => match store.get(&name) {
+            Some(_) if is_secret(&name) => println!("<redacted>"),
+            Some(value) => println!("{value}"),
+            None => bail!("`{name}` is not set"),
+        },
+        ConfigAction::Set { name, value } => {
+            store.set(&name, &value)?;
+            println!("{name} set");
+        }
+        ConfigAction::List => {
+            for (name, value) in gcad_log::redacted_settings(&store) {
+                println!("{name}={value}");
+            }
+        }
+        ConfigAction::Export => print!("{}", store.export()),
+        ConfigAction::Import { input } => {
+            let text = std::fs::read_to_string(&input)?;
+            let count = store.import(&text).map_err(|e| anyhow!(e))?;
+            println!("imported {count} settings");
+        }
+        ConfigAction::Path => println!("{} (schema {})", store.path().display(), store.version()),
+    }
+    Ok(())
 }
 
 #[derive(Subcommand)]
@@ -1108,6 +1202,24 @@ fn query(file: &str, selector: &str, until: Option<usize>, vars: &[(String, f64)
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let logged = !matches!(
+        cli.command,
+        Some(Command::Log { .. } | Command::Config { .. } | Command::Lsp)
+    );
+    if logged {
+        gcad_log::init("gcad");
+    }
+    let operation = logged.then(|| {
+        gcad_log::begin(gcad_log::command_name(std::env::args().skip(1)))
+    });
+    let result = run(cli);
+    if let Some(operation) = operation {
+        operation.finish(&result);
+    }
+    result
+}
+
+fn run(cli: Cli) -> Result<()> {
     gcad::model::store_parts_in(gcad::model::default_part_store());
     let vars = cli.set;
     let command = cli.command.unwrap_or(Command::View {
@@ -2402,6 +2514,8 @@ fn main() -> Result<()> {
             quiet,
         ),
         Command::Remote { action } => remote(action),
+        Command::Log { action } => log_command(action),
+        Command::Config { action } => config_command(action),
         Command::GpuBench => {
             let bench = gcad::flow::bench::run(&gcad::flow::gpu::open()?)?;
             println!(
