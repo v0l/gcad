@@ -134,6 +134,10 @@ pub fn init(app: &str) -> Session {
     Session { path }
 }
 
+pub fn panic_line(message: &str, place: &str, backtrace: &str) -> String {
+    format!("panic at {place}: {message}\n{backtrace}")
+}
+
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -148,7 +152,7 @@ pub fn install_panic_hook() {
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
-        tracing::error!("panic at {place}: {message}\n{backtrace}");
+        tracing::error!("{}", panic_line(&message, &place, &backtrace.to_string()));
         previous(info);
     }));
 }
@@ -338,23 +342,12 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_writes_its_cause_and_a_backtrace_to_the_log() {
-        let dir = std::env::temp_dir().join(format!("gcad-log-panic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let file = open_file(&dir, 1 << 20, 2).expect("file");
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(Writer(Mutex::new(file)))
-            .with_ansi(false)
-            .finish();
-        tracing::subscriber::with_default(subscriber, || {
-            install_panic_hook();
-            let _ = std::panic::catch_unwind(|| panic!("the cause of the crash"));
-            let _ = std::panic::take_hook();
-        });
-        let text = std::fs::read_to_string(dir.join(FILE_NAME)).expect("log");
-        assert!(text.contains("the cause of the crash"), "{text}");
-        assert!(text.contains("install_panic_hook"), "{text}");
-        let _ = std::fs::remove_dir_all(&dir);
+    fn a_panic_line_carries_the_cause_the_place_and_the_backtrace() {
+        let line = panic_line("the cause", "src/a.rs:7", "0: frame_one\n1: frame_two");
+        assert_eq!(
+            line,
+            "panic at src/a.rs:7: the cause\n0: frame_one\n1: frame_two"
+        );
     }
 
     #[test]

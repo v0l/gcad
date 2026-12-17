@@ -453,6 +453,9 @@ enum Command {
     /// Measure the GPU the flow solver uses: FP32 TFLOPS and memory bandwidth, as JSON
     #[command(hide = true)]
     GpuBench,
+    /// Panic on purpose so the crash log can be checked
+    #[command(hide = true)]
+    PanicProbe { message: String },
     /// Solve a job packed by `gcad sim --remote` (the remote worker runs this)
     #[command(hide = true)]
     SimJob {
@@ -2413,6 +2416,7 @@ fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         Command::Lsp => lsp::serve(),
+        Command::PanicProbe { message } => panic!("{message}"),
         Command::Docs => {
             print!("{}", include_str!("../docs/format.md"));
             Ok(())
