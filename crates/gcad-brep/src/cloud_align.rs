@@ -6,7 +6,6 @@ use anyhow::{Result, anyhow, bail};
 use gcad_cloud::Cloud;
 use gcad_cloud::ops::{self, M4};
 use gcad_cloud::register::{self, Registration, Settings};
-use monstertruck::meshing::prelude::*;
 use std::sync::Arc;
 
 const SEED: u64 = 1;
@@ -33,7 +32,7 @@ fn pair_point(text: &str, scope: &Scope) -> Result<[f64; 3]> {
     if parts.len() != 3 {
         bail!("`{text}` is not a point: write x,y,z");
     }
-    Ok([eval(&parts[0], scope)?, eval(&parts[1], scope)?, eval(&parts[2], scope)?])
+    Ok([eval(parts[0], scope)?, eval(parts[1], scope)?, eval(parts[2], scope)?])
 }
 
 fn pair(text: &str, scope: &Scope) -> Result<([f64; 3], [f64; 3])> {

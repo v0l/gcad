@@ -403,7 +403,7 @@ impl Model {
             .label
             .clone()
             .ok_or_else(|| anyhow!("a wall needs a label, like `w1: wall 0,0 4000,0 type=ext`"))?;
-        if self.arch.wall(&name).is_some() || self.body_names().iter().any(|b| *b == name) {
+        if self.arch.wall(&name).is_some() || self.body_names().contains(&name) {
             bail!("there is already a wall or body `{name}`");
         }
         let mut words: Vec<&str> = line.positional.iter().map(String::as_str).collect();

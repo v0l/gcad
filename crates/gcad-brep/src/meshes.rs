@@ -64,11 +64,11 @@ impl Model {
         self.scene.part_shine_of(body, mesh)
     }
 
-    pub fn mesh_shading(&self) -> Vec<(String, Arc<Mesh>, Vec<[f64; 3]>, Vec<gcad_mesh::interp::Shine>)> {
+    pub fn mesh_shading(&self) -> Vec<gcad_mesh::interp::Shaded> {
         self.scene.mesh_shading(&self.colours)
     }
 
-    pub fn fur_shading(&self) -> Vec<(String, Arc<Mesh>, Vec<[f64; 3]>, Vec<gcad_mesh::interp::Shine>)> {
+    pub fn fur_shading(&self) -> Vec<gcad_mesh::interp::Shaded> {
         self.scene.fur_shading(&self.colours)
     }
 

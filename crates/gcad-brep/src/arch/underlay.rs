@@ -25,12 +25,7 @@ const CELLS: u32 = 96;
 impl Model {
     pub fn underlay_shading(
         &self,
-    ) -> Vec<(
-        String,
-        std::sync::Arc<gcad_mesh::mesh::Mesh>,
-        Vec<[f64; 3]>,
-        Vec<gcad_mesh::interp::Shine>,
-    )> {
+    ) -> Vec<gcad_mesh::interp::Shaded> {
         self.arch
             .underlays
             .iter()

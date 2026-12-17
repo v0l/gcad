@@ -480,8 +480,8 @@ impl Model {
         }
         let open = match args.optional_number("open", &self.scope)? {
             None => false,
-            Some(v) if v == 0.0 => false,
-            Some(v) if v == 1.0 => true,
+            Some(0.0) => false,
+            Some(1.0) => true,
             Some(v) => bail!("give `open=1` for a wall without caps, got open={v}"),
         };
         if open {
@@ -499,7 +499,7 @@ impl Model {
             }),
         };
         let scale = match (args.optional_number("scale", &self.scope)?, lead) {
-            (Some(scale), _) if scale == 0.0 => 0.0,
+            (Some(0.0), _) => 0.0,
             (Some(scale), _) => positive(scale, "scale")?,
             (None, Some(lead)) if lead.cone > 0.0 => {
                 let apex = lead.pitch_radius / lead.cone.to_radians().tan();

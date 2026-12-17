@@ -42,11 +42,11 @@ impl Model {
         let cloud = self.named_cloud(&name, "deviation")?;
         let target = args.text("to")?.to_string();
         let tolerance = args.number("max", &self.scope)?;
-        if !(tolerance > 0.0) {
+        if tolerance.is_nan() || tolerance <= 0.0 {
             bail!("`max` must be positive, got {tolerance}");
         }
         let fineness = args.optional_number("fine", &self.scope)?.unwrap_or(DEFAULT_FINENESS);
-        if !(fineness > 0.0) {
+        if fineness.is_nan() || fineness <= 0.0 {
             bail!("`fine` must be positive, got {fineness}");
         }
         let into = args.values.get("into").copied().unwrap_or("dev").to_string();
@@ -133,10 +133,10 @@ impl Model {
         let mut moved = 0usize;
         for i in 0..out.len() {
             let p = out.positions[i];
-            if let Some((lo, hi)) = region {
-                if (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k]) {
-                    continue;
-                }
+            if let Some((lo, hi)) = region
+                && (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k])
+            {
+                continue;
             }
             let n = match direction {
                 Some(d) => d,

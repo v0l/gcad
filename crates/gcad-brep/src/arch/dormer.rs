@@ -255,7 +255,7 @@ impl Model {
             .expect("a roof");
         let w = self.number(line, "w")?.unwrap_or(100.0);
         let slope = self.number(line, "slope")?.unwrap_or(0.0);
-        if !(w > 0.0) || !(0.0..0.1).contains(&slope) {
+        if w.is_nan() || w <= 0.0 || !(0.0..0.1).contains(&slope) {
             bail!("a gutter's w= must be above zero and its slope= between 0 and 0.1");
         }
         let e = edge.outline_edge.expect("an outline edge");
@@ -317,7 +317,7 @@ impl Model {
         };
         let d = self.number(line, "d")?.unwrap_or(68.0);
         let bottom = self.number(line, "to")?.unwrap_or(0.0);
-        if !(d > 0.0) || bottom >= top {
+        if d.is_nan() || d <= 0.0 || bottom >= top {
             bail!("a downpipe needs d= above zero and to= below the gutter");
         }
         let ring: Vec<P2> = (0..32)
@@ -365,7 +365,7 @@ impl Model {
             .ok_or_else(|| anyhow!("a parapet needs `h=`, its height"))?;
         let coping = self.number(line, "coping")?.unwrap_or(0.0);
         let overhang = self.number(line, "overhang")?.unwrap_or(0.0);
-        if !(h > 0.0) || coping < 0.0 || overhang < 0.0 {
+        if h.is_nan() || h <= 0.0 || coping < 0.0 || overhang < 0.0 {
             bail!("a parapet's h= must be above zero and coping= and overhang= not below zero");
         }
         let top = wall.top;

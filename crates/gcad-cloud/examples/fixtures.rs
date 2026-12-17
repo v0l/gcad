@@ -23,7 +23,8 @@ fn cube_surface(side: f64, step: f64, noise: f64, rng: &mut Noise) -> Cloud {
         deviation: false,
     };
     let mut cloud = Cloud::with_layout(layout, 6 * (n + 1) * (n + 1));
-    let faces: [(usize, f64, [f32; 3], [u8; 3], u8); 6] = [
+    type Face = (usize, f64, [f32; 3], [u8; 3], u8);
+    let faces: [Face; 6] = [
         (0, 0.0, [-1.0, 0.0, 0.0], [220, 60, 60], 1),
         (0, side, [1.0, 0.0, 0.0], [60, 220, 60], 1),
         (1, 0.0, [0.0, -1.0, 0.0], [60, 60, 220], 1),

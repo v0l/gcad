@@ -17,7 +17,9 @@ impl Clone for Box<dyn Study> {
     }
 }
 
-static START: OnceLock<fn(&Path) -> Box<dyn Study>> = OnceLock::new();
+type StartStudy = fn(&Path) -> Box<dyn Study>;
+
+static START: OnceLock<StartStudy> = OnceLock::new();
 
 pub fn set_study(start: fn(&Path) -> Box<dyn Study>) {
     let _ = START.set(start);

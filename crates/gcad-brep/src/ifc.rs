@@ -459,7 +459,7 @@ pub fn write(model: &Model, project: &str) -> String {
     let mut elements: Vec<Element> = Vec::new();
     let mut by_name: Vec<(String, usize)> = Vec::new();
 
-    let mut represent = |w: &mut Writer, bodies: &[String]| -> (String, f64) {
+    let represent = |w: &mut Writer, bodies: &[String]| -> (String, f64) {
         let mut items = Vec::new();
         let mut swept = true;
         let mut low = f64::INFINITY;
@@ -489,7 +489,7 @@ pub fn write(model: &Model, project: &str) -> String {
             "IFCSHAPEREPRESENTATION(#{context},'Body','{kind}',{})",
             Writer::list(&items)
         ));
-        let definition = w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,({}))", format!("#{shape}")));
+        let definition = w.add(format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{shape}))"));
         (format!("#{definition}"), low)
     };
 

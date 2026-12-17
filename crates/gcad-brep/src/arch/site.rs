@@ -1,6 +1,8 @@
 use super::slab::{inside, prism};
 use super::wall::{loft, planar_solid};
 use super::{Pad, SiteBoundary, Terrain};
+
+pub type ContourSegment = (f64, (f64, f64), (f64, f64));
 use crate::Model;
 use crate::parse::{Line, eval, eval_point, label};
 use anyhow::{Context, Result, anyhow, bail};
@@ -67,7 +69,7 @@ pub(crate) fn cut_and_fill(tris: &[[P3; 3]], pad: &[P2], level: f64) -> (f64, f6
             let w1 = orient(t[0], [p.0, p.1, 0.0], t[2]) / area;
             w0 * t[0][2] + w1 * t[1][2] + (1.0 - w0 - w1) * t[2][2] - level
         };
-        let up = clip_half(&piece, &height);
+        let up = clip_half(&piece, height);
         let down = clip_half(&piece, |p| -height(p));
         if let Some((c, a)) = centroid_area(&up) {
             cut += a * height(c);
@@ -291,7 +293,7 @@ fn read_points(text: &str) -> Result<Vec<P3>> {
 }
 
 impl Model {
-    pub fn contour_segments(&self, interval: f64) -> Vec<(f64, (f64, f64), (f64, f64))> {
+    pub fn contour_segments(&self, interval: f64) -> Vec<ContourSegment> {
         let mut out = Vec::new();
         for terrain in &self.arch.terrains {
             let zs: Vec<f64> = terrain.tris.iter().flatten().map(|p| p[2]).collect();

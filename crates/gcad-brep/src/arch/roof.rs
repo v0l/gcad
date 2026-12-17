@@ -137,7 +137,7 @@ impl Model {
             );
         };
         let length = eval(length, &self.scope).with_context(|| format!("the length `{length}`"))?;
-        if !(length > 0.0) {
+        if length.is_nan() || length <= 0.0 {
             bail!("a roof extrusion's length must be above zero");
         }
         let mut thickness = 200.0;
@@ -152,7 +152,7 @@ impl Model {
                 other => bail!("`roof extrude` takes thickness= and material=, not `{other}=`"),
             }
         }
-        if !(thickness > 0.0) {
+        if thickness.is_nan() || thickness <= 0.0 {
             bail!("a roof's thickness must be above zero");
         }
         let (frame, profiles) = self.take_sketch("roof extrude")?;
@@ -240,7 +240,7 @@ impl Model {
                 roof.kind
             );
         }
-        if !(roof.thickness > 0.0) || roof.overhang < 0.0 {
+        if roof.thickness.is_nan() || roof.thickness <= 0.0 || roof.overhang < 0.0 {
             bail!("a roof's thickness must be above zero and its overhang not below zero");
         }
         roof.ridge = ridge.unwrap_or_else(|| longest_edge(&roof.outline));

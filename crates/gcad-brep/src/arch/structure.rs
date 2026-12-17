@@ -21,14 +21,16 @@ fn spans_across(outline: &[(f64, f64)], at: f64) -> Vec<(f64, f64)> {
         })
         .collect();
     cuts.sort_by(f64::total_cmp);
-    cuts.chunks_exact(2).map(|c| (c[0], c[1])).collect()
+    cuts.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect()
 }
+
+type TrussMember = (&'static str, (f64, f64), (f64, f64));
 
 fn truss_members(
     kind: &str,
     l: f64,
     h: f64,
-) -> Result<Vec<(&'static str, (f64, f64), (f64, f64))>> {
+) -> Result<Vec<TrussMember>> {
     let rafter = |u: f64| h * (1.0 - (2.0 * u / l - 1.0).abs());
     let mut members = vec![
         ("chord", (0.0, 0.0), (l, 0.0)),

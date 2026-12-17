@@ -196,8 +196,7 @@ fn decode(text: &str) -> String {
         out.push_str(&rest[..at]);
         let tail = &rest[at + 4..];
         let end = tail.find("\\X0\\").unwrap_or(tail.len());
-        let units: Vec<u16> = tail[..end]
-            .as_bytes()
+        let units: Vec<u16> = tail.as_bytes()[..end]
             .chunks(4)
             .filter_map(|c| u16::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok())
             .collect();
@@ -620,6 +619,8 @@ impl Ifc {
     }
 }
 
+type Edge2 = ((i64, i64), (i64, i64));
+
 fn footprint(
     name: &str,
     class: &str,
@@ -627,7 +628,7 @@ fn footprint(
     scale: f64,
 ) -> Option<crate::arch::Reference> {
     let key = |p: [f64; 3]| ((p[0] * scale).round() as i64, (p[1] * scale).round() as i64);
-    let mut edges: std::collections::BTreeMap<((i64, i64), (i64, i64)), usize> = Default::default();
+    let mut edges: std::collections::BTreeMap<Edge2, usize> = Default::default();
     let mut z = f64::MAX;
     for t in triangles {
         for p in t {
@@ -681,9 +682,9 @@ impl crate::Model {
                 continue;
             }
             if element.class == "IFCSPACE" {
-                for (_, triangles) in ifc.items_of(element).into_iter().enumerate() {
+                for triangles in ifc.items_of(element) {
                     if let Some(reference) = footprint(
-                        &element.args.get(2).and_then(Arg::text).unwrap_or("space").to_string(),
+                        element.args.get(2).and_then(Arg::text).unwrap_or("space"),
                         &element.class,
                         &triangles,
                         scale,
@@ -700,10 +701,10 @@ impl crate::Model {
                 .filter(|n| !n.is_empty())
                 .map_or_else(|| format!("{}{id}", element.class.to_lowercase()), str::to_string);
             for (k, triangles) in ifc.items_of(element).into_iter().enumerate() {
-                if matches!(element.class.as_str(), "IFCWALL" | "IFCSLAB" | "IFCSPACE") {
-                    if let Some(reference) = footprint(&name, &element.class, &triangles, scale) {
-                        self.arch.references.push(reference);
-                    }
+                if matches!(element.class.as_str(), "IFCWALL" | "IFCSLAB" | "IFCSPACE")
+                    && let Some(reference) = footprint(&name, &element.class, &triangles, scale)
+                {
+                    self.arch.references.push(reference);
                 }
                 let faces: Vec<Vec<Vec<Point3>>> = triangles
                     .iter()

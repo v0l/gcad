@@ -120,7 +120,7 @@ impl Model {
         let tol = args
             .optional_number("tol", &self.scope)?
             .unwrap_or(diagonal(&cloud) * 0.01);
-        if !(tol > 0.0) {
+        if tol.is_nan() || tol <= 0.0 {
             bail!("`tol` must be positive, got {tol}");
         }
         let into = args.values.get("into").copied().unwrap_or("fit").to_string();
@@ -249,7 +249,7 @@ impl Model {
         let cloud = self.named_cloud(&source, "slice")?;
         self.require_empty_sketch("slice")?;
         let thickness = args.optional_number("thickness", &self.scope)?.unwrap_or(1.0);
-        if !(thickness > 0.0) {
+        if thickness.is_nan() || thickness <= 0.0 {
             bail!("`thickness` must be positive, got {thickness}");
         }
         let text = args.text("plane")?;
