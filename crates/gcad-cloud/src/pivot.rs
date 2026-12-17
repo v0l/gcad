@@ -266,7 +266,7 @@ pub fn ball_pivoting(cloud: &Cloud, radii: &[f64]) -> Result<Vec<[u32; 3]>> {
     let Some(normals) = &cloud.normals else {
         bail!("ball pivoting needs oriented normals, run `normals` first");
     };
-    if radii.is_empty() || radii.iter().any(|r| !(*r > 0.0)) {
+    if radii.is_empty() || radii.iter().any(|r| r.is_nan() || *r <= 0.0) {
         bail!("ball pivoting needs one or more positive ball radii");
     }
     let tree = KdTree::build(&cloud.positions);

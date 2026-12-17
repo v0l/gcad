@@ -140,15 +140,15 @@ impl Region {
 }
 
 pub fn crop(cloud: &Cloud, region: &Region) -> Result<Cloud> {
-    if let Region::Prism(polygon) = region {
-        if polygon.len() < 3 {
-            bail!("a crop polygon needs at least 3 points, got {}", polygon.len());
-        }
+    if let Region::Prism(polygon) = region
+        && polygon.len() < 3
+    {
+        bail!("a crop polygon needs at least 3 points, got {}", polygon.len());
     }
-    if let Region::Sphere { radius, .. } = region {
-        if *radius <= 0.0 {
-            bail!("a crop sphere needs a positive radius, got {radius}");
-        }
+    if let Region::Sphere { radius, .. } = region
+        && *radius <= 0.0
+    {
+        bail!("a crop sphere needs a positive radius, got {radius}");
     }
     let kept: Vec<usize> = (0..cloud.len())
         .filter(|&i| region.contains(cloud.positions[i]))
@@ -189,7 +189,7 @@ struct Cell {
 }
 
 pub fn voxel_downsample(cloud: &Cloud, size: f64) -> Result<Cloud> {
-    if !(size > 0.0) || !size.is_finite() {
+    if size <= 0.0 || !size.is_finite() {
         bail!("`voxel` must be a positive size, got {size}");
     }
     let mut index: HashMap<(i64, i64, i64), u32, BuildHasherDefault<CellHasher>> =
@@ -278,7 +278,7 @@ pub fn denoise_stat(cloud: &Cloud, k: usize, sigma: f64) -> Result<Cloud> {
     if k == 0 {
         bail!("`k` must be at least 1");
     }
-    if !(sigma >= 0.0) {
+    if sigma.is_nan() || sigma < 0.0 {
         bail!("`sigma` must not be negative, got {sigma}");
     }
     if cloud.len() <= k + 1 {
@@ -303,7 +303,7 @@ pub fn denoise_stat(cloud: &Cloud, k: usize, sigma: f64) -> Result<Cloud> {
 }
 
 pub fn denoise_radius(cloud: &Cloud, radius: f64, min: usize) -> Result<Cloud> {
-    if !(radius > 0.0) {
+    if radius.is_nan() || radius <= 0.0 {
         bail!("`radius` must be positive, got {radius}");
     }
     let tree = KdTree::build(&cloud.positions);
@@ -330,10 +330,10 @@ pub(crate) fn eigen_symmetric(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3])
             let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
             let c = 1.0 / (t * t + 1.0).sqrt();
             let s = t * c;
-            for k in 0..3 {
-                let (akp, akq) = (a[k][p], a[k][q]);
-                a[k][p] = c * akp - s * akq;
-                a[k][q] = s * akp + c * akq;
+            for row in a.iter_mut() {
+                let (akp, akq) = (row[p], row[q]);
+                row[p] = c * akp - s * akq;
+                row[q] = s * akp + c * akq;
             }
             for k in 0..3 {
                 let (apk, aqk) = (a[p][k], a[q][k]);

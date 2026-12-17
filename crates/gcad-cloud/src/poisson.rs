@@ -204,7 +204,7 @@ pub fn cell_size(cloud: &Cloud, depth: u32) -> Result<(f64, P3)> {
     let extent = (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
     let spacing = mean_spacing(cloud).unwrap_or(extent / 100.0);
     let cell = (extent * 1.1 / (1u64 << depth) as f64).max(2.0 * spacing);
-    if !(cell > 0.0) {
+    if cell.is_nan() || cell <= 0.0 {
         bail!("the points are all in one place");
     }
     Ok((cell, lo))

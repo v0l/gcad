@@ -64,20 +64,20 @@ fn jacobi(mut a: [[f64; 4]; 4]) -> ([f64; 4], [[f64; 4]; 4]) {
                 let t = if theta == 0.0 { 1.0 } else { t };
                 let c = 1.0 / (t * t + 1.0).sqrt();
                 let s = t * c;
-                for k in 0..4 {
-                    let (akp, akq) = (a[k][p], a[k][q]);
-                    a[k][p] = c * akp - s * akq;
-                    a[k][q] = s * akp + c * akq;
+                for row in a.iter_mut() {
+                    let (akp, akq) = (row[p], row[q]);
+                    row[p] = c * akp - s * akq;
+                    row[q] = s * akp + c * akq;
                 }
                 for k in 0..4 {
                     let (apk, aqk) = (a[p][k], a[q][k]);
                     a[p][k] = c * apk - s * aqk;
                     a[q][k] = s * apk + c * aqk;
                 }
-                for k in 0..4 {
-                    let (vkp, vkq) = (v[k][p], v[k][q]);
-                    v[k][p] = c * vkp - s * vkq;
-                    v[k][q] = s * vkp + c * vkq;
+                for row in v.iter_mut() {
+                    let (vkp, vkq) = (row[p], row[q]);
+                    row[p] = c * vkp - s * vkq;
+                    row[q] = s * vkp + c * vkq;
                 }
             }
         }
@@ -270,7 +270,7 @@ pub fn icp(source: &Cloud, target: &Cloud, start: M4, settings: &Settings) -> Re
     if settings.plane && target.normals.is_none() {
         bail!("point-to-plane ICP needs normals on the target; run `normals` on it first");
     }
-    if !(settings.max_dist > 0.0) {
+    if settings.max_dist.is_nan() || settings.max_dist <= 0.0 {
         bail!("`max_dist` must be positive, got {}", settings.max_dist);
     }
     if !(settings.trim > 0.0 && settings.trim <= 1.0) {
@@ -426,7 +426,7 @@ fn prepare(cloud: &Cloud, voxel: f64) -> Result<Prepared> {
 }
 
 pub fn coarse(source: &Cloud, target: &Cloud, voxel: f64, seed: u64) -> Result<M4> {
-    if !(voxel > 0.0) {
+    if voxel.is_nan() || voxel <= 0.0 {
         bail!("`voxel` must be positive, got {voxel}");
     }
     let s = prepare(source, voxel)?;
@@ -481,7 +481,7 @@ pub fn coarse(source: &Cloud, target: &Cloud, voxel: f64, seed: u64) -> Result<M
         let value = score(&m);
         if best.len() < CANDIDATES || value > best[best.len() - 1].0 {
             best.push((value, m));
-            best.sort_by(|x, y| y.0.cmp(&x.0));
+            best.sort_by_key(|x| std::cmp::Reverse(x.0));
             best.truncate(CANDIDATES);
         }
     }

@@ -4,7 +4,7 @@ use crate::ops::{dot, fit_plane, par_map, sub};
 use anyhow::{Result, bail};
 
 pub fn cluster(cloud: &Cloud, dist: f64, min: usize) -> Result<Vec<Vec<usize>>> {
-    if !(dist > 0.0) {
+    if dist.is_nan() || dist <= 0.0 {
         bail!("`dist` must be positive, got {dist}");
     }
     let tree = KdTree::build(&cloud.positions);
@@ -131,7 +131,7 @@ fn boundary(points: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
     }
     let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
     let cell = (spacing_2d(points) * 1.5).max(extent / 2000.0);
-    if !(cell > 0.0) {
+    if cell.is_nan() || cell <= 0.0 {
         return None;
     }
     let nx = ((hi[0] - lo[0]) / cell) as usize + 3;
@@ -288,7 +288,7 @@ pub struct Ground {
 
 pub fn classify_ground(cloud: &Cloud, settings: &Ground) -> Result<Vec<bool>> {
     let Ground { cell, tol, slope } = *settings;
-    if !(cell > 0.0) || !(tol > 0.0) {
+    if cell.is_nan() || cell <= 0.0 || tol.is_nan() || tol <= 0.0 {
         bail!("`cell` and `tol` must be positive");
     }
     let Some((lo, hi)) = cloud.bounds() else {
@@ -353,10 +353,11 @@ fn sweep(
                     } else {
                         (Some(i), (j + d).checked_sub(radius))
                     };
-                    if let (Some(a), Some(b)) = (a, b) {
-                        if a < nx && b < ny {
-                            value = pick(value, source[b * nx + a]);
-                        }
+                    if let (Some(a), Some(b)) = (a, b)
+                        && a < nx
+                        && b < ny
+                    {
+                        value = pick(value, source[b * nx + a]);
                     }
                 }
                 out[j * nx + i] = value;

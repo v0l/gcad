@@ -450,7 +450,7 @@ pub fn resolve(spec: &str) -> Result<Part> {
             let source = vec![
                 format!("rect {0} {0}", e.1),
                 format!("profile: extrude {length}"),
-                format!("plane profile.end"),
+                "plane profile.end".to_string(),
                 format!("circle {}", e.2),
                 "bore: cut thru".into(),
             ];
