@@ -73,10 +73,8 @@ impl Client {
         self.next += 1;
         let id = self.next;
         self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
-        loop {
-            let message = self.wait(Duration::from_secs(60), |m| m["id"] == json!(id));
-            return message["result"].clone();
-        }
+        let message = self.wait(Duration::from_secs(60), |m| m["id"] == json!(id));
+        message["result"].clone()
     }
 
     fn wait(&mut self, limit: Duration, accept: impl Fn(&Value) -> bool) -> Value {

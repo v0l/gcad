@@ -345,8 +345,7 @@ fn scale_zero_makes_the_same_cone_in_both() {
 fn a_cone_needs_a_profile_without_holes() {
     let source = "circle 10\ncircle 4\np: extrude 3 scale=0\n";
     let err = gcad_mesh::build(source)
-        .err()
-        .expect("mesh refuses")
+        .expect_err("mesh refuses")
         .message;
     assert!(err.contains("without holes"), "{err}");
     let lines = gcad::parse::parse_program(source).expect("parses");
@@ -411,8 +410,7 @@ fn holes_match_the_kernel_and_mesh_extrudes_do_not_cut() {
     assert!(close(k.volume, exact, 1.0e-6) && close(m.volume, exact, 1.0e-6));
     let cut = "rect 10 10\np: extrude 3\nplane XY offset=3\nngon 4 6\nh: extrude -2 mode=cut\n";
     let err = gcad_mesh::build(cut)
-        .err()
-        .expect("gcad-mesh has no booleans")
+        .expect_err("gcad-mesh has no booleans")
         .message;
     assert!(err.contains("mode"), "{err}");
     let kernel = parity::measured(&kernel_of(cut));
@@ -448,7 +446,7 @@ fn compare_names_bodies_that_only_one_side_builds() {
         "ngon 4 6\np: extrude 2\nbody b\nngon 2 3\nq: extrude 1\n",
     ));
     let m = parity::measured(&mesh_of("ngon 4 6\np: extrude 2\n"));
-    let err = parity::compare(&k, &m).err().expect("differs");
+    let err = parity::compare(&k, &m).expect_err("differs");
     assert!(err.contains("\"b\""), "{err}");
 }
 
@@ -573,8 +571,7 @@ fn both_refuse_the_same_open_extrudes() {
         ("ngon 4 6\nt: extrude 2 open=2\n", "open=1"),
     ] {
         let mesh = gcad_mesh::build(source)
-            .err()
-            .expect("gcad-mesh refuses")
+            .expect_err("gcad-mesh refuses")
             .message;
         assert!(mesh.contains(says), "{source}: gcad-mesh says {mesh}");
         let kernel = kernel_error(source);

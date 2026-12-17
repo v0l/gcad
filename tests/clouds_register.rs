@@ -284,5 +284,5 @@ fn register_example_runs() {
     ))
     .expect("example exists");
     let model = build(&source);
-    assert!(cloud_of(&model, "all").len() > 0);
+    assert!(!cloud_of(&model, "all").is_empty());
 }

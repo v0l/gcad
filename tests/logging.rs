@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const CANARY: &str = "CANARY-7f3a9c-secret";
@@ -10,7 +10,7 @@ fn sandbox(name: &str) -> PathBuf {
     dir
 }
 
-fn gcad(sandbox: &PathBuf, args: &[&str]) -> Output {
+fn gcad(sandbox: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_gcad"))
         .args(args)
         .env("GCAD_CONFIG_DIR", sandbox.join("config"))
@@ -28,7 +28,7 @@ fn text(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-fn part(sandbox: &PathBuf) -> String {
+fn part(sandbox: &Path) -> String {
     let path = sandbox.join("plate.gcad");
     std::fs::write(&path, "rect 20 10\nextrude 3\n").expect("part");
     path.to_string_lossy().into_owned()

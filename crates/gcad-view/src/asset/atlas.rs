@@ -842,7 +842,7 @@ mod tests {
                         .as_chunks::<4>().0.iter()
                         .all(|p| *p == [0; 4] || *p == expected)
                 );
-                assert!(map.rgba.as_chunks::<4>().0.iter().any(|p| *p == expected));
+                assert!(map.rgba.as_chunks::<4>().0.contains(&expected));
             }
         }
         let chain = atlas.rebake_chain(&source, 5).unwrap();

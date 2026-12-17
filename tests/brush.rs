@@ -659,7 +659,8 @@ fn hero_example_sculpts_at_full_detail_and_finishes_to_its_budget() {
     let sculpted = result
         .steps
         .iter()
-        .filter_map(|(line, out)| (line.op == "stroke").then(|| out.as_ref().unwrap().clone()))
+        .filter(|(line, _)| line.op == "stroke")
+        .map(|(_, out)| out.as_ref().unwrap().clone())
         .collect::<Vec<_>>();
     assert!(sculpted.len() >= 12, "{}", sculpted.len());
     assert!(

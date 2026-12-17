@@ -64,9 +64,9 @@ fn deviation_flags_only_the_moved_face() {
 
 #[test]
 fn deviation_works_against_a_mesh_body() {
-    let model = build(&format!(
-        "ball: blob 0,0,0 r=10\nremesh 0.5\nscan: sample ball count=4000\ncloud_offset scan by=0.3 dir=0,0,1\ndeviation scan to=ball max=0.5 into=d"
-    ));
+    let model = build(
+        "ball: blob 0,0,0 r=10\nremesh 0.5\nscan: sample ball count=4000\ncloud_offset scan by=0.3 dir=0,0,1\ndeviation scan to=ball max=0.5 into=d",
+    );
     assert!(value(&model, "d.max") > 0.25 && value(&model, "d.max") < 0.31);
     assert!(value(&model, "d.within") > 99.0);
 }

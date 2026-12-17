@@ -49,9 +49,7 @@ fn export(model: &Model, to: &str) {
 
 #[test]
 fn cube_fixture_is_the_surface_of_the_cube_solid() {
-    let solid = build(&format!(
-        "scan: rect 20 20 at=10,10\nextrude 20\n"
-    ));
+    let solid = build("scan: rect 20 20 at=10,10\nextrude 20\n");
     let (lo, hi) = bounds(&solid);
     let model = load("cube_binary.ply", "");
     let cloud = cloud_of(&model, "scan");
@@ -380,7 +378,7 @@ fn statistical_denoise_removes_the_outliers_and_few_good_points() {
         fixture_with_outliers()
     ));
     let kept = value(&model, "scan.points");
-    assert!(kept >= 2646.0 * 0.99 && kept <= 2646.0, "{kept}");
+    assert!((2646.0 * 0.99..=2646.0).contains(&kept), "{kept}");
 }
 
 fn fixture_with_outliers() -> String {

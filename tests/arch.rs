@@ -1718,9 +1718,7 @@ fn hatch_fill_area_matches_the_layer() {
 fn tags_carry_the_marks() {
     let svg = plan_svg(
         "tags_carry_the_marks",
-        &format!(
-            "part house.gcad\nsheet \"Ground\" size=A3 scale=1:50\nplan L0 cut=1200\ntag door\ntag window\ntag wall"
-        ),
+        "part house.gcad\nsheet \"Ground\" size=A3 scale=1:50\nplan L0 cut=1200\ntag door\ntag window\ntag wall",
     );
     assert!(svg.contains(">D01<") && svg.contains(">W01<") && svg.contains(">ext<"));
 }
@@ -2083,7 +2081,7 @@ fn image_underlay() {
     let text = run
         .steps
         .last()
-        .map(|(_, r)| r.as_ref().map(String::clone).unwrap_or_default())
+        .map(|(_, r)| r.as_ref().cloned().unwrap_or_default())
         .unwrap_or_default();
     assert!(text.contains("2540 x 1270"), "{text}");
 }

@@ -19,3 +19,12 @@ fn outline_of_an_l_shape_is_concave_with_the_right_area() {
     let corners = outline(&l_points(0.25), 0.2).unwrap();
     assert!((area(&corners) - 975.0).abs() < 10.0, "{}", area(&corners));
 }
+
+#[test]
+fn nan_sizes_are_refused() {
+    let cloud = gcad_cloud::cloud::Cloud::from_positions(vec![[0.0; 3], [1.0; 3]]);
+    assert!(gcad_cloud::segment::cluster(&cloud, f64::NAN, 1).is_err());
+    assert!(gcad_cloud::ops::voxel_downsample(&cloud, f64::NAN).is_err());
+    assert!(gcad_cloud::ops::denoise_stat(&cloud, 1, f64::NAN).is_err());
+    assert!(gcad_cloud::ops::denoise_radius(&cloud, f64::NAN, 1).is_err());
+}

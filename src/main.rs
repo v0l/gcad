@@ -1122,8 +1122,8 @@ fn check_mesh(file: &str, vars: &[(String, f64)], bound: f64) -> Result<()> {
     let differences = parity::compare(&parity::kernel(&run.model), &parity::measured(&mesh))
         .map_err(|e| anyhow::anyhow!(e))?;
     println!(
-        "{:<16} {:>14} {:>14} {:>14} {:>9} {:>9} {:>7}  {}",
-        "body", "kernel", "kernel glb", "mesh", "diff %", "bbox %", "colour", "compared"
+        "{:<16} {:>14} {:>14} {:>14} {:>9} {:>9} {:>7}  compared",
+        "body", "kernel", "kernel glb", "mesh", "diff %", "bbox %", "colour"
     );
     let mut over = Vec::new();
     for d in &differences {
@@ -2234,7 +2234,7 @@ fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         #[cfg(feature = "game-assets")]
-        Command::Check { file, time: _, .. } if file.to_ascii_lowercase().ends_with(".ifc") => {
+        Command::Check { file, .. } if file.to_ascii_lowercase().ends_with(".ifc") => {
             let text = std::fs::read_to_string(&file)?;
             let ifc = gcad_brep::ifc_read::Ifc::parse(&text)?;
             let problems = ifc.problems();
@@ -2262,7 +2262,7 @@ fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Command::Check { file, time: _, .. }
+        Command::Check { file, .. }
             if gcad::drafting::is_drawing(std::path::Path::new(&file)) =>
         {
             check_drawing(&file, &vars)

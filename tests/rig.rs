@@ -560,7 +560,7 @@ fn glb_carries_solid_bodies_in_their_colours() {
     let accessor = &json["accessors"][attributes["POSITION"].as_u64().unwrap() as usize];
     let top = accessor["max"][1].as_f64().unwrap();
     assert!((top - 14.0).abs() < 1.0e-6, "{top}");
-    assert!(floats(&json, &bin, attributes["NORMAL"].as_u64().unwrap() as usize).len() > 0);
+    assert!(!floats(&json, &bin, attributes["NORMAL"].as_u64().unwrap() as usize).is_empty());
 }
 
 #[test]
