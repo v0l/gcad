@@ -10,14 +10,20 @@ publish = false
 [dependencies]
 gcad-mesh.workspace = true
 gcad-version.workspace = true
-gcad-log.workspace = true
+gcad-log = { workspace = true, optional = true }
 tracing = "0.1"
 gcad-brep = { workspace = true, optional = true }
 serde_json.workspace = true
 
+[[bin]]
+name = "gcad2glb"
+path = "src/main.rs"
+required-features = ["cli"]
+
 [dev-dependencies]
 
 [features]
-default = ["brep"]
+default = ["brep", "cli"]
+cli = ["dep:gcad-log"]
 brep = ["dep:gcad-brep"]
 parallel = ["gcad-mesh/parallel"]
