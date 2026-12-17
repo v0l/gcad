@@ -2226,8 +2226,10 @@ dependencies = [
 name = "gcad-mesh-viewer"
 version = "0.8.0"
 dependencies = [
+ "gcad-log",
  "gcad-mesh",
  "macroquad",
+ "tracing",
 ]
 
 [[package]]
@@ -2390,9 +2392,11 @@ name = "gcad2glb"
 version = "0.8.0"
 dependencies = [
  "gcad-brep",
+ "gcad-log",
  "gcad-mesh",
  "gcad-version",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
