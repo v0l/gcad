@@ -89,8 +89,7 @@ fn a_shell_blob_with_segments_is_a_low_poly_ellipsoid() {
 #[test]
 fn segments_need_a_shell() {
     let err = build_with("b: blob 0,0,0 r=1 segments=8\n", &z_up())
-        .err()
-        .expect("refused");
+        .expect_err("refused");
     assert!(err.to_string().contains("mode=shell"), "{err}");
 }
 
@@ -130,7 +129,7 @@ fn a_torus_lies_in_its_plane_at_its_offset() {
 
 #[test]
 fn a_torus_tube_must_be_thinner_than_its_ring() {
-    let err = build_with("torus 1 1\n", &z_up()).err().expect("refused");
+    let err = build_with("torus 1 1\n", &z_up()).expect_err("refused");
     assert!(err.to_string().contains("thinner"), "{err}");
 }
 

@@ -402,10 +402,10 @@ fn refine_joints_adds_rings_at_the_elbow_and_the_bend_stops_flipping() {
 fn refine_joints_needs_bones_and_an_unskinned_mesh() {
     let plain = example("skin_arm");
     let early = plain.replace("\nbone upper_b", "\nrefine joints edge=0.3\nbone upper_b");
-    let message = gcad_mesh::build(&early).err().expect("fails").to_string();
+    let message = gcad_mesh::build(&early).expect_err("fails").to_string();
     assert!(message.contains("bone"), "{message}");
     let late = plain.replace("\nclip rom", "\nrefine joints edge=0.3 reach=1.8\nclip rom");
-    let message = gcad_mesh::build(&late).err().expect("fails").to_string();
+    let message = gcad_mesh::build(&late).expect_err("fails").to_string();
     assert!(message.contains("before `skin auto`"), "{message}");
 }
 
