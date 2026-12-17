@@ -56,6 +56,7 @@ tests/nan_inputs.rs nan_inputs: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0
 tests/nan.rs nan: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/ops_doc.rs ops_doc: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/output.rs output: ok. 28 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
+tests/panic_log.rs panic_log: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/parse.rs parse: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/print_guard.rs print_guard: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/progress.rs progress: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
