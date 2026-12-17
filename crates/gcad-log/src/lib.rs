@@ -148,7 +148,7 @@ pub fn install_panic_hook() {
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
-        tracing::error!(%place, %message, "panic\n{backtrace}");
+        tracing::error!("panic at {place}: {message}\n{backtrace}");
         previous(info);
     }));
 }
@@ -193,9 +193,8 @@ fn startup_block(app: &str, level: &str, store: Option<&Store>, path: Option<&Pa
     );
 }
 
-pub fn command_name(args: impl Iterator<Item = String>) -> String {
-    args.filter(|a| !a.starts_with('-'))
-        .next()
+pub fn command_name(mut args: impl Iterator<Item = String>) -> String {
+    args.find(|a| !a.starts_with('-'))
         .unwrap_or_else(|| "view".to_string())
 }
 
@@ -247,7 +246,7 @@ fn current_files() -> Result<Vec<PathBuf>> {
             files.push((n, path));
         }
     }
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
     Ok(files.into_iter().map(|(_, p)| p).collect())
 }
 
@@ -354,7 +353,7 @@ mod tests {
         });
         let text = std::fs::read_to_string(dir.join(FILE_NAME)).expect("log");
         assert!(text.contains("the cause of the crash"), "{text}");
-        assert!(text.contains("stack backtrace") || text.contains("disabled backtrace"), "{text}");
+        assert!(text.contains("install_panic_hook"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
