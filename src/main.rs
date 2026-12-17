@@ -1381,7 +1381,7 @@ fn run(cli: Cli) -> Result<()> {
                 .transpose()?;
             if let Some(path) = snapshot {
                 for difference in gcad::view::asset::differences(&asset) {
-                    eprintln!("{difference}");
+                    tracing::warn!("{difference}");
                 }
                 gcad::view::asset::snapshot(&asset, clip, time, std::path::Path::new(&path))
             } else {
@@ -1463,7 +1463,7 @@ fn run(cli: Cli) -> Result<()> {
             let mut diagnostic = serde_json::to_value(&report)?;
             diagnostic["processing_seconds"] = timing;
             println!("{}", serde_json::to_string_pretty(&diagnostic)?);
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1561,7 +1561,7 @@ fn run(cli: Cli) -> Result<()> {
             let mut diagnostic = serde_json::to_value(&report)?;
             diagnostic["processing_seconds"] = timing;
             println!("{}", serde_json::to_string_pretty(&diagnostic)?);
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1647,8 +1647,8 @@ fn run(cli: Cli) -> Result<()> {
                 "scope": "Wall-clock evaluation, derivation/validation/GLB encoding, and output open/write. Includes trajectory JSON serialization; excludes diagnostic output and engine work. Write is not an fsync durability measurement. Cache-dependent."
             });
             println!("{report}");
-            eprintln!("{}", serde_json::json!({"processing_seconds": timing}));
-            eprintln!("wrote {output}");
+            tracing::info!(timing = %serde_json::json!({"processing_seconds": timing}), "processing");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1706,7 +1706,7 @@ fn run(cli: Cli) -> Result<()> {
             let mut diagnostic = serde_json::to_value(&report)?;
             diagnostic["processing_seconds"] = timing;
             println!("{}", serde_json::to_string_pretty(&diagnostic)?);
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1755,7 +1755,7 @@ fn run(cli: Cli) -> Result<()> {
                         "scope": "Wall-clock evaluation, quantisation/validation/GLB encoding and buffered open/write; excludes report output, fsync durability and engine work."}
                 }))?
             );
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1807,7 +1807,7 @@ fn run(cli: Cli) -> Result<()> {
                         "scope": "Wall-clock evaluation, palette derivation/GLB encoding and buffered open/write; excludes report output and engine work."}
                 }))?
             );
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1844,7 +1844,7 @@ fn run(cli: Cli) -> Result<()> {
                     "scope": "Source-bound raw tessellation; no render-mesh preparation or automatic rebinding."
                 }))?
             );
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1926,7 +1926,7 @@ fn run(cli: Cli) -> Result<()> {
                     "scope": "Selected corner weights replaced; unselected weights preserved. Separate tuples can diverge during deformation, including existing shading seams."
                 }))?
             );
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -1985,7 +1985,7 @@ fn run(cli: Cli) -> Result<()> {
                     "scope": "Selected UV sampling coordinates transformed; materials and texture pixels unchanged; skin weights remapped exactly."
                 }))?
             );
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -2038,7 +2038,7 @@ fn run(cli: Cli) -> Result<()> {
                     "scope": "Derived material primitives; source asset, selection, vertex attributes and weight values preserved."
                 }))?
             );
-            eprintln!("wrote {output}");
+            tracing::info!(output = %output, "wrote output");
             Ok(())
         }
         #[cfg(feature = "game-assets")]
@@ -2146,10 +2146,10 @@ fn run(cli: Cli) -> Result<()> {
                 "scope": "Wall-clock evaluation and sampled diagnostics; excludes report serialization, output I/O and engine work. Cache-dependent."
             });
             println!("{}", serde_json::to_string_pretty(&output)?);
-            eprintln!(
-                "evaluation: {:.3}s; report: {:.3}s",
-                loaded.as_secs_f64(),
-                inspected.as_secs_f64()
+            tracing::info!(
+                evaluation_seconds = loaded.as_secs_f64(),
+                report_seconds = inspected.as_secs_f64(),
+                "report built"
             );
             Ok(())
         }
@@ -2481,7 +2481,7 @@ fn run(cli: Cli) -> Result<()> {
             let mut run = load(&file, None, &vars)?;
             finished(&run)?;
             for line in run.model.scene.budget(tris, max_error) {
-                eprintln!("{line}");
+                tracing::warn!("{line}");
             }
             if let Some(section) = section {
                 if !output.to_ascii_lowercase().ends_with(".svg") {

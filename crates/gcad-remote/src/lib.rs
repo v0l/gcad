@@ -408,7 +408,6 @@ pub fn simulate(
     let job = match existing {
         Some(job) => {
             tracing::info!(job = %job.id, state = job.state.name(), "picking up job");
-            eprintln!("picking up job {} ({})", job.id, job.state.name());
             job
         }
         None => submit(
@@ -446,12 +445,6 @@ fn submit(
     let spec = crate::sim::spec(&run.model).context("a .gsim file runs as a simulation")?;
     let packed = crate::sim::job::pack(spec, stamp.to_vec())?;
     tracing::info!(file = %file.display(), kilobytes = packed.len().div_ceil(1024), server = %client.server, "sending job");
-    eprintln!(
-        "sending {} ({} kB) to {}",
-        file.display(),
-        packed.len().div_ceil(1024),
-        client.server
-    );
     let job: Job = read(
         client
             .agent
@@ -643,10 +636,11 @@ fn finish(client: &Client, file: &Path, job: &Job) -> Result<()> {
             String::from_utf8_lossy(&client.download(&job.id, "stdout.txt")?)
         );
     }
-    eprintln!(
-        "{} on runner {} ({}) in {}, charged {}",
+    tracing::info!(
+        job = %job.id,
+        runner = job.runner.as_deref().unwrap_or("-"),
+        "{} ({}) in {}, charged {}",
         job.state.name(),
-        job.runner.as_deref().unwrap_or("-"),
         proto::price_label(job.price_cents_per_hour),
         duration(job.seconds.unwrap_or(0.0)),
         euros(job.charged_cents.unwrap_or(0))

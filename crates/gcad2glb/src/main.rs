@@ -14,6 +14,7 @@ const USAGE: &str = "usage:
 OPTIONS: [--detail N] [--z-up] [--tris N] [--max-error E] [--height H | --scale K] [--centre] [--set NAME=VALUE]";
 
 fn main() -> ExitCode {
+    gcad_log::init("gcad2glb");
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("key") => key(&args.split_off(1)),
@@ -112,10 +113,10 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
         return Ok(
             match AssetCache::new(dir).get_or_build_path(input, &parsed.options) {
                 Ok((file, got)) => {
-                    eprintln!(
-                        "{} {}",
-                        if got == Got::Hit { "cached" } else { "built" },
-                        file.display()
+                    tracing::info!(
+                        file = %file.display(),
+                        "{}",
+                        if got == Got::Hit { "cached" } else { "built" }
                     );
                     println!("{}", file.display());
                     ExitCode::SUCCESS
@@ -136,7 +137,7 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
                 Ok((file, got)) => match std::fs::copy(&file, output) {
                     Ok(_) => {
                         if got == Got::Hit {
-                            eprintln!("cached {}", file.display());
+                            tracing::info!(file = %file.display(), "cached");
                         }
                         ExitCode::SUCCESS
                     }
@@ -154,7 +155,7 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
         Ok((notes, bytes)) => match std::fs::write(output, bytes) {
             Ok(()) => {
                 for note in notes {
-                    eprintln!("{note}");
+                    tracing::warn!("{note}");
                 }
                 ExitCode::SUCCESS
             }
@@ -199,12 +200,12 @@ fn bake(args: &[String]) -> Result<ExitCode, String> {
     }
     Ok(match cache::bake(&src, &out, |_| Some(options.clone())) {
         Ok(baked) => {
-            eprintln!(
-                "baked {} file(s): {} built, {} unchanged, {} old entr(ies) removed",
-                baked.index.entries.len(),
-                baked.built.len(),
-                baked.reused.len(),
-                baked.removed
+            tracing::info!(
+                files = baked.index.entries.len(),
+                built = baked.built.len(),
+                unchanged = baked.reused.len(),
+                removed = baked.removed,
+                "baked"
             );
             ExitCode::SUCCESS
         }
@@ -241,9 +242,12 @@ fn prune(args: &[String]) -> Result<ExitCode, String> {
         );
     }
     let pruned = AssetCache::new(dir).prune(max_bytes, max_age, &keep);
-    eprintln!(
-        "removed {} entr(ies), {} bytes; kept {}, {} bytes",
-        pruned.removed, pruned.freed, pruned.kept, pruned.bytes
+    tracing::info!(
+        removed = pruned.removed,
+        freed_bytes = pruned.freed,
+        kept = pruned.kept,
+        kept_bytes = pruned.bytes,
+        "cache pruned"
     );
     Ok(ExitCode::SUCCESS)
 }

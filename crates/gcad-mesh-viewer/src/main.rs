@@ -50,9 +50,10 @@ fn meshes_of(body: &gcad_mesh::Body, positions: &[[f32; 3]]) -> Vec<Mesh> {
 
 #[macroquad::main(window)]
 async fn main() {
+    gcad_log::init("gcad-mesh-viewer");
     let started = std::time::Instant::now();
     let model = gcad_mesh::build(SPEC).expect("the spec builds");
-    println!("built in {:?}", started.elapsed());
+    tracing::info!(seconds = started.elapsed().as_secs_f64(), "built");
     let body = &model.bodies[0];
     let clip = body.clip_index("walk");
     let duration = clip.map_or(1.0, |c| body.clips[c].duration as f64).max(0.1);

@@ -8,4 +8,6 @@ publish = false
 
 [dependencies]
 gcad-mesh = { path = "../gcad-mesh" }
+gcad-log = { path = "../gcad-log" }
+tracing = "0.1"
 macroquad = { version = "0.4", default-features = false }

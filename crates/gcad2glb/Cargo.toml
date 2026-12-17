@@ -10,6 +10,8 @@ publish = false
 [dependencies]
 gcad-mesh.workspace = true
 gcad-version.workspace = true
+gcad-log.workspace = true
+tracing = "0.1"
 gcad-brep = { workspace = true, optional = true }
 serde_json.workspace = true
 
