@@ -14,8 +14,8 @@ const ALLOWED: [(&str, usize, &str); 3] = [
     ),
     (
         "crates/gcad2glb/src/main.rs",
-        6,
-        "the cached GLB path it prints for scripts, and its usage and argument errors",
+        8,
+        "the cached GLB path it prints for scripts, the cached or built verdict of --cache, and its usage and argument errors",
     ),
 ];
 
