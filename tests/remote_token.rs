@@ -5,6 +5,28 @@ const CANARY: &str = "CANARY-token-5d21f0-secret";
 
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[test]
+fn the_linux_build_needs_no_system_library_a_plain_runner_lacks() {
+    let tree = std::process::Command::new(env!("CARGO"))
+        .args([
+            "tree",
+            "--locked",
+            "--offline",
+            "--workspace",
+            "--prefix=none",
+        ])
+        .args([
+            "--edges=normal,build,dev",
+            "--target=x86_64-unknown-linux-gnu",
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("cargo tree");
+    let listed = String::from_utf8_lossy(&tree.stdout);
+    assert!(listed.contains("keyring "), "{listed}");
+    assert!(!listed.contains("libdbus-sys "), "libdbus is linked again");
+}
+
 fn sandbox(name: &str) -> (PathBuf, std::sync::MutexGuard<'static, ()>) {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("gcad-token-{name}-{}", std::process::id()));
