@@ -1154,6 +1154,26 @@ fn cut_where_the_tool_wall_meets_a_corner_fillet_start() {
 }
 
 #[test]
+fn cut_into_each_side_of_a_rounded_extrusion_removes_what_the_tool_shares() {
+    for radius in [0.3, 1.0] {
+        for (face, width) in [("<Y", 8.94), (">Y", 8.94), ("<X", 7.3), (">X", 7.3)] {
+            let shell = format!(
+                "plane XY\nrect 8.94 7.3 r={radius}\nshell: extrude 3.26\nplane {face} offset=0.5\nrect {} 2.56 at=0,1.63 r=1\n",
+                width - 2.0 * radius
+            );
+            let whole = volume(&build("rect 8.94 7.3 r=0\nshell: extrude 3.26"))
+                - (4.0 - PI) * radius * radius * 3.26;
+            let shared = volume(&build(&format!("{shell}extrude -7 mode=intersect")));
+            assert_volume(
+                &build(&format!("{shell}mouth: cut 7")),
+                whole - shared,
+                5.0e-4,
+            );
+        }
+    }
+}
+
+#[test]
 fn repeat_of_many_small_boxes_stays_within_memory() {
     let model = build(
         "rect 0.28 1.5 at=-44,0\nsleeper: extrude 0.07\nrepeat sleeper count=110 step=0.8,0",

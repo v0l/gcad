@@ -113,7 +113,7 @@ OCP: `GCAD_OCP_PYTHON=~/git/cadkit/.venv/bin/python cargo test --release -- --ig
 | thicken a face | supported | `thicken base.side 1` | `features::thicken_face` |
 | union with coplanar faces | supported | same-size box on a face | `features::stack_same_size` |
 | cut with coplanar faces | supported | notch flush with the sides | `features::notch_flush_with_sides` |
-| cut with a wall at the start of a corner fillet | supported | `cut` pocket whose wall sits on a rounded rectangle's fillet tangent | `features::cut_where_the_tool_wall_meets_a_corner_fillet_start` |
+| cut with a wall at the start of a corner fillet | supported | `cut` pocket whose wall sits on a rounded rectangle's fillet tangent | `features::cut_where_the_tool_wall_meets_a_corner_fillet_start`, `features::cut_into_each_side_of_a_rounded_extrusion_removes_what_the_tool_shares` |
 | cut with a circle on a round wall | supported | `circle D` on a ring of diameter D, or on its bore | `features::cut_on_an_outer_wall`, `features::cut_on_a_bore` |
 | coplanar faces fused after a boolean | supported | a boss flush with a wall leaves one face | `inspect::flush_unions_leave_one_face_per_plane` |
 | union flush with some sides | supported | step on top, flush with three sides | `features::step_flush_with_sides` |
