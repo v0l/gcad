@@ -338,6 +338,7 @@ fn props_stay_within_five_times_the_kernel_glb_triangles() {
     for (name, vars) in cases {
         let (ours, kernel) = triangle_counts(name, &vars);
         println!("triangles {name}: gcad-mesh {ours}, kernel glb {kernel}");
+        assert!(ours > 0, "{name}: empty");
         assert!(ours <= kernel * 5, "{name}: {ours} vs {kernel}");
     }
 }
