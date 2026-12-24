@@ -15,6 +15,15 @@ All notable changes to gcad are listed here. The format follows
 - Point clouds, part 2 of 6 (gcad #445): `crop`, `downsample`, `denoise`, `normals`, `move`, `rotate`, `scale`, `transform`, `merge`, `colour` and `info` on clouds, and `examples/clouds/clean.gcad`.
 - Point clouds, part 5 and 6 (gcad #448): `mesh scan poisson|pivot`, `fill`, `clean`, `smooth m taubin`, `decimate m to=|ratio=`, `points`, `sample`, PLY meshes with vertex colours, and `examples/clouds/reconstruct.gcad`.
 
+## [0.9.0] - 2026-11-25
+
+### Added
+- Standard parts and bearings: a parts catalogue with sources, `gcad bearing` calculator, bearing parts with SKF shoulders, o-ring groove scoring, and `gcad check --strict`. New checks warn about a bearing seat without a shoulder, thread engagement by material, a screw in a hole under its tap drill, non-standard screw lengths, and unknown standards or nut sizes.
+- IFC: `gcad export house.gcad house.ifc` writes IFC4 with fire ratings, grids and curtain wall quantities, prism bodies as extruded solids, and assemblies with part transforms. A vendor IFC imports as a part and its outlines and underlays draw in views.
+- Drawings: `.gdwg` sheets with plans, elevations, sections, hatches, tags, auto dimensions, viewports and a drawing list, exported to DXF with layers, and contours in plans.
+- Meshes: mesh-only architecture (walls with openings, doors, windows, slabs, roofs, stairs, railings and columns) without the B-rep kernel.
+- `repeat of=<building>` places building instances.
+
 ## [0.8.0] - 2026-11-16
 
 ### Added
