@@ -2,25 +2,51 @@
 
 use gcad::host;
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use tempfile::TempDir;
 
-fn directory() -> PathBuf {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+fn directory() -> TempDir {
+    tempfile::Builder::new()
+        .prefix("input-recording-")
+        .tempdir()
         .unwrap()
-        .as_nanos();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("input-recording-{}-{nonce}", std::process::id()));
-    std::fs::create_dir_all(&path).unwrap();
-    path
+}
+
+#[test]
+fn concurrent_tests_never_share_a_directory() {
+    let threads = std::thread::available_parallelism().map_or(2, usize::from);
+    let arrived = std::sync::atomic::AtomicUsize::new(0);
+    let made: Vec<_> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    (1..=200)
+                        .map(|round| {
+                            arrived.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            while arrived.load(std::sync::atomic::Ordering::SeqCst)
+                                < round * threads
+                            {
+                                std::thread::yield_now();
+                            }
+                            directory()
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| handle.join().unwrap())
+            .collect()
+    });
+    let distinct: std::collections::BTreeSet<_> = made.iter().map(TempDir::path).collect();
+    assert_eq!(distinct.len(), made.len(), "directories handed out twice");
 }
 
 #[test]
 fn consumed_bytes_and_missing_observations_survive_later_file_changes() {
     let root = directory();
-    let source = root.join("source.bin");
-    let optional = root.join("optional.bin");
+    let source = root.path().join("source.bin");
+    let optional = root.path().join("optional.bin");
     std::fs::write(&source, b"consumed").unwrap();
     let (_, reads) = host::recording(|| {
         let read = host::read(&source);
@@ -47,15 +73,12 @@ fn consumed_bytes_and_missing_observations_survive_later_file_changes() {
     std::fs::write(&optional, b"now present").unwrap();
     assert!(!reads.unchanged());
     assert_eq!(reads.contents(), before);
-    std::fs::remove_file(source).unwrap();
-    std::fs::remove_file(optional).unwrap();
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
 fn nested_and_worker_merges_keep_conflicts_and_deduplicate_identical_reads() {
     let root = directory();
-    let source = root.join("source.bin");
+    let source = root.path().join("source.bin");
     std::fs::write(&source, b"first").unwrap();
     let (_, mut reads) = host::recording(|| {
         host::read(&source).unwrap();
@@ -95,5 +118,4 @@ fn nested_and_worker_merges_keep_conflicts_and_deduplicate_identical_reads() {
     assert!(once.contains(&(source, None, false)));
     assert_eq!(reads.files().count(), 1);
     assert!(!reads.unchanged());
-    std::fs::remove_dir(root).unwrap();
 }

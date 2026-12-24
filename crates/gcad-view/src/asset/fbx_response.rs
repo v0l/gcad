@@ -119,14 +119,7 @@ mod tests {
     use super::*;
     #[test]
     fn validates_exact_files_and_rejects_bad_manifests() {
-        let dest = std::env::temp_dir().join(format!(
-            "gcad-manifest-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let dest = crate::scratch::temp("gcad-manifest-").join("package");
         let stage = crate::asset::fbx_package::PackageStage::new(&dest).unwrap();
         let bytes = b"Kaydara FBX Binary  \0\x1a\0";
         fs::write(stage.path().join("model.fbx"), bytes).unwrap();

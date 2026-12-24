@@ -137,6 +137,7 @@ gcad2glb = { path = "crates/gcad2glb" }
 egui_bench = { version = "0.10", features = ["viewer3d"] }
 image.workspace = true
 robust = "1.2"
+tempfile = "3"
 sha2.workspace = true
 
 [profile.test]

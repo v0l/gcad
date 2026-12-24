@@ -937,7 +937,7 @@ mod tests {
         use egui_kittest::kittest::Queryable as _;
         use std::{
             path::Path,
-            time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+            time::{Duration, Instant},
         };
 
         fn wait(
@@ -976,15 +976,7 @@ mod tests {
             .unwrap();
         }
 
-        let root = std::env::temp_dir().join(format!(
-            "gcad-live-document-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::scratch::temp("gcad-live-document-");
         let part = root.join("part.gcad");
         let texture = root.join("colour.png");
         let path = root.join("model.gasset");

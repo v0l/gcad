@@ -481,15 +481,7 @@ mod tests {
         let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .join("examples/game-assets/plate-unwrapped.gasset");
         let mut asset = super::super::author::load(&path, &[]).unwrap();
-        let root = std::env::temp_dir().join(format!(
-            "gcad-paint-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::scratch::temp("gcad-paint-");
         let guide = root.join("guide");
         export(&asset, "plate", 0, 1024, 8, &guide).unwrap();
         assert!(export(&asset, "plate", 0, 1024, 8, &guide).is_err());

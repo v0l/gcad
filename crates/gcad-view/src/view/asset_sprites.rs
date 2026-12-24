@@ -891,15 +891,7 @@ mod tests {
     #[test]
     fn sprite_normals_include_bump_and_traced_shadows_occlude_receivers() {
         install_headless().unwrap();
-        let root = std::env::temp_dir().join(format!(
-            "gcad-sprite-relight-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::scratch::temp("gcad-sprite-relight-");
         std::fs::write(root.join("part.gcad"), "rect 20 20\nextrude 10\n").unwrap();
         let source = root.join("asset.gasset");
         std::fs::write(&source,"asset 1\nsource box part.gcad body=main\ntessellate box tolerance=0.2\nuv box projection=box tile=10\nnode raised source=box translation=0,0,8\nnode receiver source=box translation=0,0,-2 scale=4,4,0.1\n").unwrap();
@@ -1024,15 +1016,7 @@ mod tests {
     #[cfg(feature = "gpu-tests")]
     #[test]
     fn sprite_workers_initialize_and_release_thread_local_renderers() {
-        let root = std::env::temp_dir().join(format!(
-            "gcad-sprite-workers-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::scratch::temp("gcad-sprite-workers-");
         // Two sequential workers exercise thread-local teardown and reuse of the
         // process-owned device without borrowing the viewer's UI-thread cache.
         for i in 0..2 {
@@ -1073,15 +1057,7 @@ mod tests {
     fn gpu_sprite_sheet_angles_lighting_pose_alpha_and_preservation() {
         let state = super::super::explicit_tests::requested_render_state();
         viewer3d::install(&state);
-        let root = std::env::temp_dir().join(format!(
-            "gcad-sprites-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::scratch::temp("gcad-sprites-");
         std::fs::write(root.join("part.gcad"), "rect 30 10\nextrude 8\n").unwrap();
         let source = root.join("asset.gasset");
         std::fs::write(&source,"asset 1\nsource box part.gcad body=main\ntessellate box tolerance=0.2\nuv box projection=box tile=10\nnode box source=box\nclip move interpolation=linear\nkey move box time=0 translation=0,0,0\nkey move box time=1 translation=20,0,0\n").unwrap();

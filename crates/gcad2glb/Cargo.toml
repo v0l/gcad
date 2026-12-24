@@ -21,6 +21,7 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [dev-dependencies]
+tempfile = "3"
 
 [features]
 default = ["brep", "cli"]

@@ -2,6 +2,8 @@
 pub mod asset;
 pub mod host;
 pub mod progress;
+#[cfg(all(test, feature = "game-assets", not(target_arch = "wasm32")))]
+mod scratch;
 pub mod view;
 
 pub use gcad_drafting::{bom, drawing, export, nest};

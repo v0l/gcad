@@ -2199,6 +2199,7 @@ dependencies = [
  "robust",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tracing",
  "winresource",
 ]
@@ -2454,6 +2455,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tracing",
  "wasm-bindgen-futures",
  "wgpu",
@@ -2487,6 +2489,7 @@ dependencies = [
  "gcad-mesh",
  "gcad-version",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 

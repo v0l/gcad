@@ -5,7 +5,7 @@ use crate::asset::{
 };
 use std::{
     path::Path,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 fn wait(
@@ -76,15 +76,7 @@ fn moved(document: &Document, original: &[[f32; 3]], dz: f32) -> bool {
 #[test]
 fn binding_and_rig_edits_update_live_pose_and_require_explicit_rebind() {
     use egui_kittest::kittest::Queryable as _;
-    let root = std::env::temp_dir().join(format!(
-        "gcad-live-rig-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    let root = crate::scratch::temp("gcad-live-rig-");
     let path = root.join("model.gasset");
     let part = root.join("part.gcad");
     let weights = root.join("model.weights.json");
@@ -194,17 +186,7 @@ fn binding_and_rig_edits_update_live_pose_and_require_explicit_rebind() {
 #[test]
 fn consumer_controls_survive_source_reload_and_invalid_profile_recovery() {
     use egui_kittest::kittest::Queryable as _;
-    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-        .join("target")
-        .join(format!(
-            "consumer-live-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::scratch::repo("consumer-live-");
     let path = root.join("model.gasset");
     let source = include_str!("../../../../examples/game-assets/plate-consumer-profile.gasset")
         .replace("asset 1", "asset 1\nproject ../..")
@@ -292,17 +274,7 @@ fn consumer_controls_survive_source_reload_and_invalid_profile_recovery() {
 #[test]
 fn skinned_consumer_playback_switches_lods_and_keeps_weight_and_rig_controls() {
     use egui_kittest::kittest::Queryable as _;
-    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-        .join("target")
-        .join(format!(
-            "consumer-playback-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = crate::scratch::repo("consumer-playback-");
     let path = root.join("model.gasset");
     let mut source = include_str!("../../../../examples/game-assets/plate-consumer-profile.gasset")
         .replace("asset 1", "asset 1\nproject ../..")

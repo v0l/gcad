@@ -263,14 +263,7 @@ mod tests {
     #[test]
     fn snapshot_is_independent_of_later_source_edits() {
         use sha2::{Digest, Sha256};
-        let destination = std::env::temp_dir().join(format!(
-            "gcad-snapshot-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let destination = crate::scratch::temp("gcad-snapshot-test-").join("package");
         let workspace = crate::asset::fbx_package::PackageStage::new(&destination).unwrap();
         let source = workspace.path().join("original.glb");
         std::fs::write(&source, b"captured bytes").unwrap();

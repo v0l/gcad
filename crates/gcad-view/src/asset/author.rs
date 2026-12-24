@@ -1874,17 +1874,7 @@ mod tests {
     fn first_binding_allows_unprepared_peers_but_rejects_invalid_existing_weights() {
         use super::*;
         use crate::asset::skin::{Assignment, Skin};
-        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("target")
-            .join(format!(
-                "multi-binding-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("multi-binding-");
         let path = root.join("model.gasset");
         let text = "asset 1\nproject ../..\nsource plate ../../examples/parts/plate.gcad body=main\ntessellate plate tolerance=0.5\nuv plate projection=box tile=25\nnode first source=plate\nnode second source=plate translation=50,0,0\nnode bone\nskin first weights=first.json\nskin second weights=second.json\n";
         std::fs::write(&path, text).unwrap();
@@ -2173,12 +2163,7 @@ mod tests {
     fn explicit_maps_embed_provenance_and_guard_changed_texture_inputs() {
         use super::super::skin::{Assignment, Skin};
         let repo = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = repo.join(format!("target/map-input-{nonce}"));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("map-input-");
         std::fs::create_dir(root.join("maps")).unwrap();
         for name in ["rgba.png", "numeric.png"] {
             std::fs::copy(
@@ -2476,12 +2461,7 @@ mod tests {
     #[test]
     fn imported_part_skin_preserves_source_identity_for_shared_geometry() {
         use crate::asset::skin::{Assignment, Skin};
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(format!("target/part-skin-{nonce}"));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("part-skin-");
         let path = root.join("part.gasset");
         let text = "asset 1\nproject ../..\nsource a ../../examples/assemblies/linkage.gasm\nsource b ../../examples/assemblies/linkage.gasm\ntessellate a tolerance=0.1\ntessellate b tolerance=0.1\nuv a projection=box tile=25\nuv b projection=box tile=25\nnode first source=a\nnode second source=b translation=100,0,0\nnode bone\nskin second/crank weights=part.weights.json\n";
         std::fs::write(&path, text).unwrap();
@@ -2547,15 +2527,7 @@ mod tests {
     #[test]
     fn authored_skin_loads_persisted_weights_and_rejects_regenerated_geometry() {
         use crate::asset::skin::{Skin, Weights};
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(format!(
-            "target/asset-skin-author-{}-{nonce}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("asset-skin-author-");
         let path = root.join("plate.gasset");
         let source_bytes =
             std::fs::read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/parts/plate.gcad"))

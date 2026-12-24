@@ -355,15 +355,7 @@ mod tests {
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn description_reads_track_edits_and_enforce_project_boundary() {
-        let root = std::env::temp_dir().join(format!(
-            "gcad-shader-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::scratch::temp("gcad-shader-");
         let sub = root.join("project");
         std::fs::create_dir(&sub).unwrap();
         let path = sub.join("effect.json");

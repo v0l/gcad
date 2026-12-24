@@ -42,6 +42,7 @@ gcad-remote.workspace = true
 xatlas-rs-v2 = { version = "=0.1.4", optional = true }
 eframe = { version = "0.37", default-features = false, features = ["wayland", "clipboard", "links", "x11"] }
 notify = "8"
+tempfile = "3"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen-futures = "0.4"

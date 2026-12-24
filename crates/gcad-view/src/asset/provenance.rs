@@ -204,13 +204,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_recording_rejects_mid_evaluation_changes_across_nested_and_worker_reads() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target"))
-            .join(format!("asset-conflicts-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("asset-conflicts-");
         let source = root.join("source.bin");
         let optional = root.join("optional.bin");
         let mut template = inputs();
@@ -332,13 +326,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn recorded_cad_reads_preserve_hashes_and_missing_file_observations() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target"))
-            .join(format!("asset-recording-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("asset-recording-");
         let source = root.join("prop.gcad");
         let optional = root.join("optional.toml");
         let bytes = b"rect 1000 500\nextrude 250\n";
@@ -391,17 +379,7 @@ mod tests {
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
     fn recorded_model_includes_repeated_part_dependencies() {
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("target")
-            .join(format!(
-                "asset-part-reads-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            ));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("asset-part-reads-");
         let part = b"rect 10 20\nextrude 3\n";
         std::fs::write(root.join("part.gcad"), part).unwrap();
         std::fs::write(

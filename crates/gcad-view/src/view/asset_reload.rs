@@ -136,15 +136,7 @@ mod tests {
 
     #[test]
     fn dependency_edits_failure_and_new_missing_file_recover() {
-        let root = std::env::temp_dir().join(format!(
-            "gcad-preview-reload-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::scratch::temp("gcad-preview-reload-");
         let source = std::fs::read_to_string(
             Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/parts/plate.gcad"),
         )

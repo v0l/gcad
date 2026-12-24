@@ -311,13 +311,7 @@ mod tests {
     }
 
     fn fixture() -> std::path::PathBuf {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target"))
-            .join(format!("face-source-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::scratch::repo("face-source-");
         std::fs::write(root.join("box.gcad"), "rect 30 20\nbase: extrude 5\n").unwrap();
         std::fs::write(
             root.join("box.gasset"),

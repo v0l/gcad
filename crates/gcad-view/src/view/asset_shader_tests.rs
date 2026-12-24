@@ -100,16 +100,8 @@ fn uv_shader_gpu_matches_independent_uv_transform_and_seek() {
 }
 
 fn live_shader_reload_preserves_frame_and_time() {
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-    let root = std::env::temp_dir().join(format!(
-        "gcad-shader-live-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
+    use std::time::{Duration, Instant};
+    let root = crate::scratch::temp("gcad-shader-live-");
     let path = root.join("model.gasset");
     let shader = root.join("effect.json");
     std::fs::write(root.join("part.gcad"), "rect 20 10\nextrude 2\n").unwrap();

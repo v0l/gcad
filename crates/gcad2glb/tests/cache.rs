@@ -8,16 +8,11 @@ use std::time::{Duration, SystemTime};
 const BODY: &str = "blob 0,0,0 r=2,2,2\nremesh 0.6\n";
 
 fn tempdir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "gcad2glb-{name}-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    tempfile::Builder::new()
+        .prefix(&format!("gcad2glb-{name}-"))
+        .tempdir()
+        .unwrap()
+        .keep()
 }
 
 fn write(path: &Path, text: &str) {

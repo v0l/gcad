@@ -42,7 +42,7 @@ tests/fit.rs fit: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/flow.rs flow: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out
 tests/gcad2glb.rs gcad2glb: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/holes.rs holes: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-tests/input_recording.rs input_recording: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+tests/input_recording.rs input_recording: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/inspect.rs inspect: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/inspect_view.rs inspect_view: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/io.rs io: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
@@ -75,6 +75,7 @@ tests/skinning.rs skinning: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 fi
 tests/solid_props.rs solid_props: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/solid_silhouette.rs solid_silhouette: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/stored.rs stored: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+tests/temp_names.rs temp_names: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/workplane.rs workplane: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 unittests gcad2glb: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 unittests gcad2glb: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out

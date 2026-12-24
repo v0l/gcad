@@ -130,13 +130,6 @@ fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-struct Scratch(PathBuf);
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[cfg(test)]
 fn run(
     source: &std::path::Path,
@@ -187,14 +180,10 @@ fn run_with_density(
     );
     ensure!(!cancelled.load(Ordering::Relaxed), "Export cancelled");
     if let Some(helper) = helper {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("gcad-view-export-{}-{nonce}", std::process::id()));
-        std::fs::create_dir(&path)?;
-        let scratch = Scratch(path);
-        let input = scratch.0.join("asset.glb");
+        let scratch = tempfile::Builder::new()
+            .prefix("gcad-view-export-")
+            .tempdir()?;
+        let input = scratch.path().join("asset.glb");
         write_new(&input, &bytes)?;
         crate::asset::fbx_helper::convert_experimental(
             helper,
