@@ -139,6 +139,9 @@ image.workspace = true
 robust = "1.2"
 sha2.workspace = true
 
+[profile.test]
+opt-level = 2
+
 [patch.crates-io]
 egui_bench = { git = "https://github.com/v0l/egui_bench", rev = "3c6481385c163ca7c1439fce3a6ba5ef5cd83c1e" }
 monstertruck = { git = "https://github.com/v0l/monstertruck", rev = "07cd072a872e45d75d42246933c282fc6430240d" }
