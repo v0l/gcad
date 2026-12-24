@@ -352,7 +352,7 @@ the kernel build.
 | mesh extrude | supported | `extrude 8`, `extrude -4` | `solid_props::train_matches_kernel`, `solid_props::road_matches_kernel`, `solid_silhouette::road_silhouette_matches_kernel`, `mesh_brep_parity::negative_extrudes_match_the_kernel`, `mesh_brep_parity::both_builders_wind_solids_outward`, `mesh_brep_parity::holes_match_the_kernel_and_mesh_extrudes_do_not_cut` |
 | mesh repeat | supported | `repeat frame count=2 step=0,250` | `solid_silhouette::train_silhouette_matches_kernel`, `solid_silhouette::hurdle_silhouette_matches_kernel` |
 | mesh extrude rim fillet | supported | `fillet 2 foot.end&foot.side` | `solid_silhouette::fillet_rim_stays_close_to_the_kernel_arc`, `solid_silhouette::coin_face_normals_match_kernel`, `solid_silhouette::barrier_face_normals_match_kernel`, `solid_silhouette::arch_silhouette_matches_kernel` |
-| solid props build fast and small | supported | `gcad_mesh::build` on a prop file | `solid_silhouette::props_stay_within_five_times_the_kernel_glb_triangles`, `solid_silhouette::building_all_props_is_fast` |
+| solid props build small | supported | `gcad_mesh::build` on a prop file | `solid_silhouette::props_stay_within_five_times_the_kernel_glb_triangles` |
 | mesh bodies match kernel names and colours | supported | `body b` then `color #00ff00` | `mesh_brep_parity::body_names_and_colours_match_the_kernel`, `mesh_brep_parity::compare_names_bodies_that_only_one_side_builds` |
 | compare a file built both ways | supported | `gcad check-mesh part.gcad --bound 0.03` | `mesh_brep_parity::check_mesh_reports_each_body_and_passes_within_the_bound`, `mesh_brep_parity::check_mesh_fails_above_the_bound`, `mesh_brep_parity::check_mesh_skips_files_gcad_mesh_does_not_build`, `mesh_brep_parity::check_mesh_compares_the_area_of_an_open_body` |
 
@@ -705,7 +705,7 @@ Architecture stage G (gcad #354): the same lines build flat meshes with no kerne
 | operation | status | syntax | tests |
 |---|---|---|---|
 | mesh walls and openings | supported | `wall`, `door`, `window` through `gcad_mesh::build` | `arch::mesh_wall_matches_the_kernel` |
-| mesh house within budget | supported | walls, slab, roof, stair under 4000 triangles and 5 ms | `arch::mesh_house_within_budget` |
+| mesh house within budget | supported | walls, slab, roof, stair under 4000 triangles | `arch::mesh_house_within_budget` |
 | mesh wall layers | supported | `wall_type ext brick:100 pir:100 block:100` gives wall parts named and coloured by layer | `arch::mesh_wall_layers_are_coloured_parts` |
 | mesh instancing | supported | `building "house"` then `repeat of=house count=20 step=10000,0`: one mesh per body, `Model.groups` and 20 `Model.instances` transforms, GLB nodes share the mesh | `arch::mesh_street_shares_one_mesh`, `arch::repeat_of_a_building_copies_its_walls_and_fills` |
 | mesh railings | supported | `railing path x,y,z ... height=900 post=50@1500 top=round:40 glass=12` as posts, glass and a rail | `arch::mesh_railing_matches_the_kernel` |

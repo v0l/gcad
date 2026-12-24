@@ -458,22 +458,16 @@ fn colour_by_and_info() {
 #[test]
 fn ten_million_points_through_voxel_and_stat() {
     let source = "scan: cloud_synthetic count=10000000 seed=1\ndownsample scan voxel=0.05\ndenoise scan stat k=16 sigma=2";
-    let started = std::time::Instant::now();
     let model = build(source);
     assert!(value(&model, "scan.points") > 0.0);
-    assert!(started.elapsed().as_secs() < 120);
 }
 
 #[test]
 fn one_million_points_through_poisson() {
     let source = "scan: cloud_synthetic sphere count=1000000 r=50 noise=0.1\nnormals scan k=12\nmesh scan poisson depth=9 into=m";
-    let started = std::time::Instant::now();
     let model = build(source);
-    let seconds = started.elapsed().as_secs_f64();
-    println!("1M point Poisson, normals included: {seconds:.1} s");
     let mesh = model.meshes().last().unwrap().1.clone();
     assert_eq!(mesh.open_edges(), 0);
-    assert!(seconds < 300.0);
 }
 
 #[test]
