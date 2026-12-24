@@ -14,5 +14,5 @@ fn a_panic_writes_its_cause_and_a_backtrace_to_the_log() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(text.contains("panic at "), "{text}");
     assert!(text.contains("the cause of the crash"), "{text}");
-    assert!(text.contains("gcad::run"), "{text}");
+    assert!(text.contains("gcad::main"), "{text}");
 }
