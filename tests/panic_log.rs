@@ -12,7 +12,7 @@ fn a_panic_writes_its_cause_and_a_backtrace_to_the_log() {
     assert!(!output.status.success());
     let text = std::fs::read_to_string(dir.join("logs").join("gcad.log")).expect("log");
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(text.contains("panic at "), "{text}");
+    assert!(text.contains("panic at src/main.rs:"), "{text}");
     assert!(text.contains("the cause of the crash"), "{text}");
-    assert!(text.contains("at ./src/main.rs:"), "{text}");
+    assert!(text.contains(" 0: "), "{text}");
 }
