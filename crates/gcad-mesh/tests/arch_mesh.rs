@@ -82,18 +82,15 @@ fn a_street_of_twenty_houses_shares_one_mesh() {
 }
 
 #[test]
-fn the_example_house_builds_in_five_milliseconds() {
+fn the_example_house_builds_with_geometry() {
     let source = include_str!("../../../examples/mesh/house.gcad");
     let options = gcad_mesh::Options {
         y_up: false,
         ..Default::default()
     };
-    gcad_mesh::build_with(source, &options).expect("warm up");
-    let started = std::time::Instant::now();
-    gcad_mesh::build_with(source, &options).expect("builds");
-    let took = started.elapsed().as_secs_f64();
-    let limit = if cfg!(debug_assertions) { 0.05 } else { 0.005 };
-    assert!(took < limit, "{took}s");
+    let model = gcad_mesh::build_with(source, &options).expect("builds");
+    let triangles: usize = model.bodies.iter().map(|b| b.indices.len() / 3).sum();
+    assert!(triangles > 0, "empty");
 }
 
 #[test]

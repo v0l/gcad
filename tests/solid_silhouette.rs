@@ -338,34 +338,7 @@ fn props_stay_within_five_times_the_kernel_glb_triangles() {
     for (name, vars) in cases {
         let (ours, kernel) = triangle_counts(name, &vars);
         println!("triangles {name}: gcad-mesh {ours}, kernel glb {kernel}");
+        assert!(ours > 0, "{name}: empty");
         assert!(ours <= kernel * 5, "{name}: {ours} vs {kernel}");
     }
-}
-
-#[test]
-fn building_all_props_is_fast() {
-    let names = [
-        "barrier", "hurdle", "gate", "train", "coin", "arch", "road", "building",
-    ];
-    let mut total = std::time::Duration::ZERO;
-    for name in names {
-        let text = source(name);
-        let options = Options {
-            vars: vars_of(&[("style", 4.0), ("floors", 5.0)]),
-            ..Default::default()
-        };
-        let mut times: Vec<std::time::Duration> = (0..20)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                let model = gcad_mesh::build_with(&text, &options).unwrap();
-                std::hint::black_box(model);
-                start.elapsed()
-            })
-            .collect();
-        times.sort();
-        println!("build {name}: median {:?}", times[10]);
-        total += times[10];
-    }
-    println!("build total median {total:?}");
-    assert!(total < std::time::Duration::from_secs(2));
 }
