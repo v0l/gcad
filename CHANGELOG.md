@@ -6,14 +6,21 @@ All notable changes to gcad are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
 ### Added
-- Buildings, stage F (#353), more: `check sunhours`, `check solargain`, `check route`, `check escape`, `check driveway`, `gcad render --sun`, `terrain contour file.dxf`, `plan L0 contours=500`; a failed check now fails `gcad check` unless the line says `warn`.
-- Buildings, stage F (#353): `terrain` from points or a grid, `pad`, `cut_fill`, `site_boundary` with setbacks, `road`, `retaining`, `tree`, `sun lat= date= time=`, and `check uvalue|heatloss|bridges|daylight|stairs|ramps|doors|egress|rooms|compartments|shadow`.
-- Buildings, stage D (#351): `plan`, `rcp`, `elevation`, `section a-a x,y x,y`, `hatch`, `tag`, `dim auto`, `northarrow`, `scalebar`, `viewport`, `drawinglist` and `sheet number=` in `.gdwg`, DXF export with layers by element class, and `examples/architecture/house.gdwg`.
-- Buildings, stage E (#352): `gcad export house.gcad house.ifc` writes IFC4 (project, site, building, storeys, walls with material layer sets and `Pset_WallCommon`, slabs, roofs, stairs and flights, railings, columns, beams, doors and windows with openings that void and fill, spaces with `NetFloorArea`, `GrossFloorArea`, `Height` and `NetVolume`, colours, stable GlobalIds); `import model.ifc` reads the geometry as an underlay; `gcad check model.ifc` checks references, storeys and openings; `underlay plan.png scale=1:100 dpi=100` sizes an image reference.
-- Buildings, stage C (#350): `room` with name, number and finishes, `room_separator`, `zone`, `area_scheme`, and `gcad schedule file doors|windows|rooms|areas|zones|finishes|walls|slabs|roofs|stairs|columns|materials|members --csv|--json|--svg [--rates rates.toml]` with net wall areas after openings, quantities per material and layer, and cost columns; `schedule doors place=x,y` draws the table in a `.gdwg`.
-- Point clouds, part 2 of 6 (gcad #445): `crop`, `downsample`, `denoise`, `normals`, `move`, `rotate`, `scale`, `transform`, `merge`, `colour` and `info` on clouds, and `examples/clouds/clean.gcad`.
-- Point clouds, part 5 and 6 (gcad #448): `mesh scan poisson|pivot`, `fill`, `clean`, `smooth m taubin`, `decimate m to=|ratio=`, `points`, `sample`, PLY meshes with vertex colours, and `examples/clouds/reconstruct.gcad`.
+- Logging: every run except `lsp`, `log` and `config` writes a rotating log with a startup block, command durations, failure causes and panic backtraces; `gcad log path|level|tail|export`.
+- Settings: `gcad config` reads and writes one versioned TOML store, which the viewer also uses.
+- Releases ship a `.deb`, publish it to the apt repository, and include an AUR `PKGBUILD`.
+
+### Changed
+- The remote simulation token is kept in the system credential store.
+- Linux builds no longer need `libdbus`.
+- `gcad2glb` reports whether it used the cache on stderr.
+- Updated `egui_bench`.
+
+### Fixed
+- Operations refuse NaN sizes and tolerances instead of accepting them.
 
 ## [0.9.0] - 2026-11-25
 
@@ -23,6 +30,14 @@ All notable changes to gcad are listed here. The format follows
 - Drawings: `.gdwg` sheets with plans, elevations, sections, hatches, tags, auto dimensions, viewports and a drawing list, exported to DXF with layers, and contours in plans.
 - Meshes: mesh-only architecture (walls with openings, doors, windows, slabs, roofs, stairs, railings and columns) without the B-rep kernel.
 - `repeat of=<building>` places building instances.
+### Added
+- Buildings, stage F (#353), more: `check sunhours`, `check solargain`, `check route`, `check escape`, `check driveway`, `gcad render --sun`, `terrain contour file.dxf`, `plan L0 contours=500`; a failed check now fails `gcad check` unless the line says `warn`.
+- Buildings, stage F (#353): `terrain` from points or a grid, `pad`, `cut_fill`, `site_boundary` with setbacks, `road`, `retaining`, `tree`, `sun lat= date= time=`, and `check uvalue|heatloss|bridges|daylight|stairs|ramps|doors|egress|rooms|compartments|shadow`.
+- Buildings, stage D (#351): `plan`, `rcp`, `elevation`, `section a-a x,y x,y`, `hatch`, `tag`, `dim auto`, `northarrow`, `scalebar`, `viewport`, `drawinglist` and `sheet number=` in `.gdwg`, DXF export with layers by element class, and `examples/architecture/house.gdwg`.
+- Buildings, stage E (#352): `gcad export house.gcad house.ifc` writes IFC4 (project, site, building, storeys, walls with material layer sets and `Pset_WallCommon`, slabs, roofs, stairs and flights, railings, columns, beams, doors and windows with openings that void and fill, spaces with `NetFloorArea`, `GrossFloorArea`, `Height` and `NetVolume`, colours, stable GlobalIds); `import model.ifc` reads the geometry as an underlay; `gcad check model.ifc` checks references, storeys and openings; `underlay plan.png scale=1:100 dpi=100` sizes an image reference.
+- Buildings, stage C (#350): `room` with name, number and finishes, `room_separator`, `zone`, `area_scheme`, and `gcad schedule file doors|windows|rooms|areas|zones|finishes|walls|slabs|roofs|stairs|columns|materials|members --csv|--json|--svg [--rates rates.toml]` with net wall areas after openings, quantities per material and layer, and cost columns; `schedule doors place=x,y` draws the table in a `.gdwg`.
+- Point clouds, part 2 of 6 (gcad #445): `crop`, `downsample`, `denoise`, `normals`, `move`, `rotate`, `scale`, `transform`, `merge`, `colour` and `info` on clouds, and `examples/clouds/clean.gcad`.
+- Point clouds, part 5 and 6 (gcad #448): `mesh scan poisson|pivot`, `fill`, `clean`, `smooth m taubin`, `decimate m to=|ratio=`, `points`, `sample`, PLY meshes with vertex colours, and `examples/clouds/reconstruct.gcad`.
 
 ## [0.8.0] - 2026-11-16
 
@@ -417,7 +432,9 @@ First release.
   and joint sliders.
 - Release builds, install script and agent skill.
 
-[Unreleased]: https://github.com/v0l/gcad/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/v0l/gcad/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/v0l/gcad/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/v0l/gcad/compare/v0.8.0...v0.9.0
 [0.5.0]: https://github.com/v0l/gcad/compare/v0.3.1...v0.5.0
 [0.4.0]: https://github.com/v0l/gcad/compare/v0.3.1...2cb7d8f
 [0.3.1]: https://github.com/v0l/gcad/compare/v0.3.0...v0.3.1
