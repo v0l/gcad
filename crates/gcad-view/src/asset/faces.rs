@@ -390,8 +390,7 @@ impl FaceMap {
         ensure!(!faces.is_empty(), "face selection is empty");
         let mut fingerprints = Vec::new();
         for &face in faces {
-            let value = *self
-                .fingerprints[..]
+            let value = *self.fingerprints[..]
                 .get(face)
                 .context("selected face does not exist")?;
             ensure!(
