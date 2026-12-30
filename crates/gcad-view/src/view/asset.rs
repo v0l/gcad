@@ -718,7 +718,7 @@ impl Preview {
         let mut lod_changed = false;
         let mut density_changed = false;
         egui::Panel::top("asset-controls").show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 egui::ComboBox::from_label("Animation")
                     .selected_text(
                         self.clip
@@ -822,9 +822,7 @@ impl Preview {
             }
         }
         if self.inspector_open {
-            egui::Panel::right("asset-inspector")
-                .resizable(true)
-                .default_size(300.)
+            super::app::dock(ui, "asset-inspector", egui::Panel::right, 300.0, 200.0)
                 .show(ui, |ui| {
                     self.inspector.ui(
                         ui,

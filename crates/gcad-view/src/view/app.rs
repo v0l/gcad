@@ -806,6 +806,42 @@ fn ghost_button(ui: &mut Ui, on: bool) -> egui::Response {
     resp.on_hover_text(if on { "solid" } else { "see-through" })
 }
 
+const NARROW: f32 = 900.0;
+
+pub(super) fn dock(
+    ui: &Ui,
+    id: &str,
+    side: fn(String) -> egui::Panel,
+    width: f32,
+    min_width: f32,
+) -> egui::Panel {
+    let screen = ui.ctx().content_rect();
+    let narrow = screen.width() < NARROW;
+    let salt = if narrow {
+        format!("{id}-below")
+    } else {
+        id.to_string()
+    };
+    #[cfg(test)]
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(
+            egui::Id::unique(("dock", salt.as_str())),
+            ui.scope_id().with_salt(egui::IdSalt::new(salt.clone())),
+        )
+    });
+    if narrow {
+        egui::Panel::bottom(salt)
+            .resizable(true)
+            .default_size(screen.height() * 0.25)
+            .max_size(screen.height() * 0.3)
+    } else {
+        side(salt)
+            .resizable(true)
+            .default_size(width)
+            .min_size(min_width)
+    }
+}
+
 fn unit_picker(ui: &mut Ui, current: Units) -> Option<Units> {
     let font = figure(12.0);
     let height = ui.fonts_mut(|f| f.row_height(&legend_font(11.5))) + 7.0;
@@ -828,9 +864,21 @@ fn unit_picker(ui: &mut Ui, current: Units) -> Option<Units> {
         let cell = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(width, height));
         x += width;
         let resp = ui
-            .interact(cell, ui.scope_id().with(("units", unit.name())), Sense::click())
+            .interact(
+                cell,
+                ui.scope_id().with(("units", unit.name())),
+                Sense::click(),
+            )
             .on_hover_text("units for lengths, areas, volumes and mass");
         let on = unit == current;
+        resp.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::accesskit::Role::RadioButton,
+                ui.is_enabled(),
+                on,
+                format!("units {}", unit.name()),
+            )
+        });
         let p = ui.painter();
         let fill = if on {
             READOUT.gamma_multiply(0.14)
@@ -1421,14 +1469,14 @@ impl App {
 
     fn header(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         ui.horizontal(|ui| {
-            Line::new()
-                .legend("gcad")
-                .value(
-                    self.path
-                        .as_ref()
-                        .map_or_else(|| "no file".to_string(), |p| p.display().to_string()),
-                )
-                .show(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.lamps(ui);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    self.title(ui)
+                });
+            });
+        });
+        ui.horizontal_wrapped(|ui| {
             if toggle(ui, "open", self.browser.is_some()).clicked() {
                 self.browser = match self.browser {
                     Some(_) => None,
@@ -1493,42 +1541,76 @@ impl App {
                 self.render_open = !self.render_open;
                 self.parts_open |= self.render_open;
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if self.path.is_none() {
-                    return;
-                }
-                let failed = self.program.error.is_some()
-                    || self.program.snapshots.iter().any(|s| s.result.is_err());
-                lamp(ui, if failed { "error" } else { "ok" }, !failed, failed);
-                let busy = self.loading.is_some();
-                lamp(
-                    ui,
-                    if busy { "building" } else { "live" },
-                    self.events.is_some() && !busy,
-                    false,
-                )
-                .on_hover_text(format!(
-                    "rebuilds when the file is saved; last build took {:.2}s, {:.0}s ago",
-                    self.took.as_secs_f32(),
-                    self.loaded.elapsed().as_secs_f32()
-                ));
-                lamp(
-                    ui,
-                    &format!("{} lines", self.program.lines.len()),
-                    false,
-                    false,
-                );
-                if self.path.is_some() && toggle(ui, "rebuild", false).clicked() {
-                    self.reload(ctx);
-                }
-                ui.add_space(10.0);
-                if let Some(units) = unit_picker(ui, self.units) {
-                    self.units = units;
-                    crate::host::set_setting("units", units.name());
-                }
-            });
+            if self.path.is_none() {
+                return;
+            }
+            if toggle(ui, "rebuild", false).clicked() {
+                self.reload(ctx);
+            }
+            if let Some(units) = unit_picker(ui, self.units) {
+                self.units = units;
+                crate::host::set_setting("units", units.name());
+            }
         });
         ui.add_space(6.0);
+    }
+
+    fn title(&self, ui: &mut Ui) {
+        let Some(path) = &self.path else {
+            Line::new().legend("gcad").value("no file").show(ui);
+            return;
+        };
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        Line::new()
+            .legend("gcad")
+            .value(name.to_string_lossy())
+            .elided(ui)
+            .widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::accesskit::Role::Label,
+                    true,
+                    name.to_string_lossy(),
+                )
+            });
+        if let Some(dir) = path.parent()
+            && ui.available_width() > 80.0
+        {
+            Line::new()
+                .note(dir.display().to_string())
+                .elided(ui)
+                .on_hover_text(path.display().to_string());
+        }
+    }
+
+    fn lamps(&self, ui: &mut Ui) {
+        #[cfg(all(feature = "game-assets", not(target_arch = "wasm32")))]
+        if self.asset.is_some() {
+            return;
+        }
+        if self.path.is_none() {
+            return;
+        }
+        let failed = self.program.error.is_some()
+            || self.program.snapshots.iter().any(|s| s.result.is_err());
+        lamp(ui, if failed { "error" } else { "ok" }, !failed, failed);
+        let busy = self.loading.is_some();
+        lamp(
+            ui,
+            if busy { "building" } else { "live" },
+            self.events.is_some() && !busy,
+            false,
+        )
+        .on_hover_text(format!(
+            "rebuilds when the file is saved; last build took {:.2}s, {:.0}s ago",
+            self.took.as_secs_f32(),
+            self.loaded.elapsed().as_secs_f32()
+        ));
+        lamp(
+            ui,
+            &format!("{} lines", self.program.lines.len()),
+            false,
+            false,
+        );
     }
 
     fn parse_error(&self, ui: &mut Ui) {
@@ -2704,7 +2786,8 @@ impl App {
                         .measured(format!("+{limit:.2}"))
                         .size(11.0)
                         .show(ui);
-                }            },
+                }
+            },
         );
         if style != self.cloud_style {
             crate::host::set_setting("cloud_colour", style.by.name());
@@ -3735,13 +3818,15 @@ impl App {
         } else {
             "click a part to select it, drag to orbit, shift-drag to pan, scroll to zoom, double-click to reset, up/down to step lines"
         };
-        p.text(
-            rect.left_bottom() + Vec2::new(10.0, -10.0),
-            egui::Align2::LEFT_BOTTOM,
-            help,
+        let tint = Color32::from_gray(130);
+        let help = p.layout(
+            help.to_string(),
             egui::FontId::proportional(11.0),
-            Color32::from_gray(130),
+            tint,
+            rect.width() - 20.0,
         );
+        let at = rect.left_bottom() + Vec2::new(10.0, -10.0 - help.size().y);
+        p.galley(at, help, tint);
         let stats = p.layout_no_wrap(
             self.timings(&scene, built),
             egui::FontId::monospace(11.0),
@@ -4639,10 +4724,8 @@ impl eframe::App for App {
             }))
             .show(ui, |ui| self.header(ui, &ctx));
         let mut lines_open = self.lines_open;
-        egui::Panel::left("lines")
-            .resizable(true)
-            .default_size(360.0)
-            .min_size(if self.editing { 320.0 } else { 160.0 })
+        let lines_min = if self.editing { 320.0 } else { 160.0 };
+        dock(ui, "lines", egui::Panel::left, 360.0, lines_min)
             .frame(
                 egui::Frame::NONE
                     .fill(CHASSIS)
@@ -4657,10 +4740,7 @@ impl eframe::App for App {
             });
         self.lines_open = lines_open;
         let mut parts_open = self.parts_open;
-        egui::Panel::right("inspector")
-            .resizable(true)
-            .default_size(320.0)
-            .min_size(200.0)
+        dock(ui, "inspector", egui::Panel::right, 320.0, 200.0)
             .frame(
                 egui::Frame::NONE
                     .fill(CHASSIS)
@@ -4721,8 +4801,10 @@ fn run_document(
             .with_inner_size([1500.0, 950.0])
             .with_title(title.clone())
             .with_icon(
-                eframe::icon_data::from_png_bytes(include_bytes!("../../../../assets/icon-256.png"))
-                    .unwrap_or_default(),
+                eframe::icon_data::from_png_bytes(include_bytes!(
+                    "../../../../assets/icon-256.png"
+                ))
+                .unwrap_or_default(),
             ),
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             wgpu_setup: viewer3d::wgpu_setup(),
@@ -4806,6 +4888,128 @@ fn locked_joints(rig: &Rig, values: &[f64]) -> Vec<Option<String>> {
 mod tests {
     use monstertruck::modeling::*;
     use std::sync::{Arc, Mutex};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn docked(ctx: &egui::Context, name: &str) -> Option<egui::Rect> {
+        let key = egui::Id::unique(("dock", name));
+        let id = ctx.data(|d| d.get_temp::<egui::Id>(key))?;
+        egui::containers::panel::PanelState::load(ctx, id).map(|s| s.outer_rect)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn header_and_panels_fit_a_long_path_and_a_narrow_window() {
+        use egui_kittest::kittest::Queryable as _;
+        let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let dir = std::env::temp_dir()
+            .join(format!("gcad-narrow-{}", std::process::id()))
+            .join("a-very-long-directory-name-for-a-project".repeat(4))
+            .join("another-very-long-directory-name".repeat(4))
+            .join("parts");
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = dir.join("bracket.gcad");
+        std::fs::copy(root.join("examples/parts/bracket.gcad"), &part).unwrap();
+        for size in [egui::vec2(1280., 800.), egui::vec2(500., 900.)] {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(size)
+                .wgpu()
+                .build_eframe(|cc| {
+                    super::App::new(cc, Some(part.clone()), String::new(), None, vec![])
+                });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while harness.state().shown.is_none() {
+                assert!(std::time::Instant::now() < deadline, "no scene");
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                harness.step();
+            }
+            harness.step();
+            harness.step();
+            if let Some(out) = std::env::var_os("GCAD_STILLS") {
+                let out = std::path::PathBuf::from(out).join(format!("{}.png", size.x));
+                harness.render().unwrap().save(out).unwrap();
+            }
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            let labels = ["measure", "section", "units mm", "units in"];
+            let rects: Vec<_> = labels
+                .iter()
+                .map(|l| harness.get_by_label(l).rect())
+                .collect();
+            for (i, a) in rects.iter().enumerate() {
+                assert!(
+                    window.contains_rect(*a),
+                    "{} off screen at {size}",
+                    labels[i]
+                );
+                assert!(a.height() < 30.0, "{} wraps at {size}", labels[i]);
+                for (j, b) in rects.iter().enumerate().skip(i + 1) {
+                    let cut = a.intersect(*b);
+                    assert!(
+                        cut.width() <= 0.5 || cut.height() <= 0.5,
+                        "{} overlaps {} at {size}",
+                        labels[i],
+                        labels[j]
+                    );
+                }
+            }
+            let name = harness.get_by_label_contains("bracket.gcad").rect();
+            assert!(window.contains_rect(name), "path cut off at {size}");
+            let narrow = size.x < 1000.0;
+            for id in ["lines", "inspector"] {
+                let id = if narrow {
+                    format!("{id}-below")
+                } else {
+                    id.to_string()
+                };
+                let panel =
+                    docked(&harness.ctx, &id).unwrap_or_else(|| panic!("no panel {id} at {size}"));
+                assert!(
+                    window.expand(0.5).contains_rect(panel),
+                    "{id} {panel} at {size}"
+                );
+                assert_eq!(panel.width() >= size.x - 30.0, narrow, "{id} {panel}");
+                if narrow {
+                    assert!(panel.height() < size.y * 0.35, "{id} {panel} at {size}");
+                }
+            }
+            #[cfg(feature = "game-assets")]
+            {
+                let ctx = harness.ctx.clone();
+                let asset =
+                    crate::host::canonicalize(&root.join("examples/game-assets/plate.gasset"))
+                        .unwrap();
+                harness.state_mut().open(asset, &ctx);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+                while !harness.state().asset.as_ref().unwrap().ready() {
+                    assert!(std::time::Instant::now() < deadline, "no asset");
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    harness.step();
+                }
+                harness.step();
+                harness.step();
+                if let Some(out) = std::env::var_os("GCAD_STILLS") {
+                    let out = std::path::PathBuf::from(out).join(format!("asset-{}.png", size.x));
+                    harness.render().unwrap().save(out).unwrap();
+                }
+                let id = if narrow {
+                    "asset-inspector-below"
+                } else {
+                    "asset-inspector"
+                };
+                let panel =
+                    docked(&harness.ctx, id).unwrap_or_else(|| panic!("no panel {id} at {size}"));
+                assert!(
+                    window.expand(0.5).contains_rect(panel),
+                    "{id} {panel} at {size}"
+                );
+                let fit = harness.get_by_label("Fit model").rect();
+                assert!(window.contains_rect(fit), "Fit model {fit} at {size}");
+            }
+        }
+        std::fs::remove_dir_all(
+            std::env::temp_dir().join(format!("gcad-narrow-{}", std::process::id())),
+        )
+        .unwrap();
+    }
 
     #[cfg(all(feature = "game-assets", not(target_arch = "wasm32")))]
     #[test]
@@ -4925,7 +5129,11 @@ mod tests {
             },
         );
         assert_eq!(
-            by_class.lines.iter().filter(|l| !l.segments.is_empty()).count(),
+            by_class
+                .lines
+                .iter()
+                .filter(|l| !l.segments.is_empty())
+                .count(),
             3
         );
     }
@@ -4950,7 +5158,14 @@ mod tests {
             size: 3.0,
         };
         let drawn = super::scene::styled_clouds(&shown.scene.mesh, &shown.scene.clouds, style);
-        assert!(drawn.lines.iter().filter(|l| !l.segments.is_empty()).count() > 1);
+        assert!(
+            drawn
+                .lines
+                .iter()
+                .filter(|l| !l.segments.is_empty())
+                .count()
+                > 1
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]
