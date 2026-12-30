@@ -182,6 +182,7 @@ fn live_shader_reload_preserves_frame_and_time() {
             .preview
             .as_ref()
             .unwrap()
+            .line
             .time,
         2.
     );
