@@ -346,7 +346,7 @@ fn mesh_face(
 ) -> Result<()> {
     let size = field.top;
     let positions = mesh.positions();
-    let uv_coords = mesh.uv_coords();
+    let uv_coords: &[Vector2] = mesh.uv_coords();
     let triangles: Vec<[usize; 3]> = mesh
         .faces()
         .triangle_iter()
@@ -356,7 +356,7 @@ fn mesh_face(
         .faces()
         .triangle_iter()
         .flat_map(|t| t.into_iter())
-        .filter_map(|v| Some((v.pos, *uv_coords.as_slice().get(v.uv?)?)))
+        .filter_map(|v| Some((v.pos, *uv_coords.get(v.uv?)?)))
         .collect();
     let uvs: Vec<Vector2> = (0..positions.len())
         .map(|i| uv_of.get(&i).copied().unwrap_or_else(Vector2::zero))

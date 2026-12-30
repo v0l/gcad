@@ -243,7 +243,6 @@ impl FaceMap {
             ensure!(seen.insert(index), "face subset repeats a triangle");
             let source = original
                 .triangles
-                .as_slice()
                 .get(index)
                 .context("face subset index out of range")?;
             for (&a, &b) in source.iter().zip(triangle) {
@@ -392,8 +391,7 @@ impl FaceMap {
         let mut fingerprints = Vec::new();
         for &face in faces {
             let value = *self
-                .fingerprints
-                .as_slice()
+                .fingerprints[..]
                 .get(face)
                 .context("selected face does not exist")?;
             ensure!(

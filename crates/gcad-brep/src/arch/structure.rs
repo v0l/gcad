@@ -17,7 +17,7 @@ fn spans_across(outline: &[(f64, f64)], at: f64) -> Vec<(f64, f64)> {
     let mut cuts: Vec<f64> = (0..n)
         .filter_map(|i| {
             let (a, b) = (outline[i], outline[(i + 1) % n]);
-            ((a.0 > at) != (b.0 > at)).then(|| a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0))
+            ((a.0 > at) != (b.0 > at)).then_some(a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0))
         })
         .collect();
     cuts.sort_by(f64::total_cmp);

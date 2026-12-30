@@ -15,80 +15,6 @@ pub struct Profile {
     pub lods: Vec<Lod>,
 }
 
-#[cfg(test)]
-mod tests {
-    fn fixture() -> super::super::author::Asset {
-        super::super::author::load(
-            &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-                .join("examples/game-assets/plate-consumer-profile.gasset"),
-            &[],
-        )
-        .unwrap()
-    }
-    #[test]
-    fn authored_profile_preserves_generic_geometry_and_exports_roles() {
-        let asset = fixture();
-        let profile = asset.scene.consumer.as_ref().unwrap();
-        profile.validate(&asset.scene).unwrap();
-        assert_eq!(profile.sockets[0].name, "handle");
-        assert_eq!(profile.lods[0].levels.len(), 2);
-        let bytes = asset.encode_glb().unwrap();
-        let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-        let glb: serde_json::Value = serde_json::from_slice(&bytes[20..20 + length]).unwrap();
-        assert_eq!(glb["nodes"].as_array().unwrap().len(), 5);
-        assert_eq!(
-            glb["extras"]["gcad_consumer_profile"],
-            serde_json::to_value(profile).unwrap()
-        );
-        let mut ordinary = asset.scene.clone();
-        ordinary.consumer = None;
-        let plain = super::super::glb::encode_scene(&ordinary).unwrap();
-        let length = u32::from_le_bytes(plain[12..16].try_into().unwrap()) as usize;
-        let plain: serde_json::Value = serde_json::from_slice(&plain[20..20 + length]).unwrap();
-        assert_eq!(plain["nodes"], glb["nodes"]);
-        assert_eq!(plain["meshes"], glb["meshes"]);
-        assert!(plain["extras"].get("gcad_consumer_profile").is_none());
-    }
-    #[test]
-    fn roles_reject_conflicts_and_bad_lod_membership() {
-        let asset = fixture();
-        let original = asset.scene.consumer.clone().unwrap();
-        let mut bad = original.clone();
-        bad.sockets[0].node = "absent".into();
-        assert!(bad.validate(&asset.scene).is_err());
-        let mut bad = original.clone();
-        bad.lods[0].levels[1].screen_height = 0.8;
-        assert!(bad.validate(&asset.scene).is_err());
-        let mut bad = original.clone();
-        bad.lods[0].levels[0].screen_height = 0.6000000001;
-        bad.lods[0].levels[1].screen_height = 0.6;
-        assert!(bad.validate(&asset.scene).is_err());
-        let mut bad = original.clone();
-        bad.lods[0].levels[1].screen_height = 1e-100;
-        assert!(bad.validate(&asset.scene).is_err());
-        let mut bad = original.clone();
-        bad.lods[0].levels[1].nodes = vec!["collision".into()];
-        assert!(bad.validate(&asset.scene).is_err());
-        let mut bad = original.clone();
-        bad.colliders[0].node = "asset".into();
-        assert!(bad.validate(&asset.scene).is_err());
-        let mut bad = original.clone();
-        bad.sockets.push(bad.sockets[0].clone());
-        assert!(bad.validate(&asset.scene).is_err());
-        let mut changed = asset.scene.clone();
-        changed
-            .nodes
-            .iter_mut()
-            .find(|n| n.name == "detail_low")
-            .unwrap()
-            .parent = None;
-        assert!(original.validate(&changed).is_err());
-        assert!(super::super::author::Document::parse("asset 1\nsocket handle node=grip").is_err());
-        assert!(
-            super::super::author::Document::parse("asset 1\nconsumer unity version=2").is_err()
-        );
-    }
-}
 impl Default for Profile {
     fn default() -> Self {
         Self {
@@ -285,5 +211,79 @@ impl Profile {
             );
         }
         Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    fn fixture() -> super::super::author::Asset {
+        super::super::author::load(
+            &std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+                .join("examples/game-assets/plate-consumer-profile.gasset"),
+            &[],
+        )
+        .unwrap()
+    }
+    #[test]
+    fn authored_profile_preserves_generic_geometry_and_exports_roles() {
+        let asset = fixture();
+        let profile = asset.scene.consumer.as_ref().unwrap();
+        profile.validate(&asset.scene).unwrap();
+        assert_eq!(profile.sockets[0].name, "handle");
+        assert_eq!(profile.lods[0].levels.len(), 2);
+        let bytes = asset.encode_glb().unwrap();
+        let length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let glb: serde_json::Value = serde_json::from_slice(&bytes[20..20 + length]).unwrap();
+        assert_eq!(glb["nodes"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            glb["extras"]["gcad_consumer_profile"],
+            serde_json::to_value(profile).unwrap()
+        );
+        let mut ordinary = asset.scene.clone();
+        ordinary.consumer = None;
+        let plain = super::super::glb::encode_scene(&ordinary).unwrap();
+        let length = u32::from_le_bytes(plain[12..16].try_into().unwrap()) as usize;
+        let plain: serde_json::Value = serde_json::from_slice(&plain[20..20 + length]).unwrap();
+        assert_eq!(plain["nodes"], glb["nodes"]);
+        assert_eq!(plain["meshes"], glb["meshes"]);
+        assert!(plain["extras"].get("gcad_consumer_profile").is_none());
+    }
+    #[test]
+    fn roles_reject_conflicts_and_bad_lod_membership() {
+        let asset = fixture();
+        let original = asset.scene.consumer.clone().unwrap();
+        let mut bad = original.clone();
+        bad.sockets[0].node = "absent".into();
+        assert!(bad.validate(&asset.scene).is_err());
+        let mut bad = original.clone();
+        bad.lods[0].levels[1].screen_height = 0.8;
+        assert!(bad.validate(&asset.scene).is_err());
+        let mut bad = original.clone();
+        bad.lods[0].levels[0].screen_height = 0.6000000001;
+        bad.lods[0].levels[1].screen_height = 0.6;
+        assert!(bad.validate(&asset.scene).is_err());
+        let mut bad = original.clone();
+        bad.lods[0].levels[1].screen_height = 1e-100;
+        assert!(bad.validate(&asset.scene).is_err());
+        let mut bad = original.clone();
+        bad.lods[0].levels[1].nodes = vec!["collision".into()];
+        assert!(bad.validate(&asset.scene).is_err());
+        let mut bad = original.clone();
+        bad.colliders[0].node = "asset".into();
+        assert!(bad.validate(&asset.scene).is_err());
+        let mut bad = original.clone();
+        bad.sockets.push(bad.sockets[0].clone());
+        assert!(bad.validate(&asset.scene).is_err());
+        let mut changed = asset.scene.clone();
+        changed
+            .nodes
+            .iter_mut()
+            .find(|n| n.name == "detail_low")
+            .unwrap()
+            .parent = None;
+        assert!(original.validate(&changed).is_err());
+        assert!(super::super::author::Document::parse("asset 1\nsocket handle node=grip").is_err());
+        assert!(
+            super::super::author::Document::parse("asset 1\nconsumer unity version=2").is_err()
+        );
     }
 }

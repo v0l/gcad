@@ -16,5 +16,5 @@ pub fn recorded_pixel(file: &std::path::Path) -> Option<f64> {
         .find_map(|w| w.strip_prefix("pixels="))?
         .parse()
         .ok()?;
-    (pixels > 0.0 && pixels.is_finite()).then(|| 1.0 / pixels)
+    (pixels > 0.0 && pixels.is_finite()).then_some(1.0 / pixels)
 }

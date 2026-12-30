@@ -1409,7 +1409,7 @@ fn sample(field: &crate::flow::lattice::MeanField, p: [f64; 3]) -> Option<([f64;
         let scale = weight.max(1.0);
         (
             total.map(|v| v / scale),
-            (!field.density.is_empty()).then(|| mass / weight),
+            (!field.density.is_empty()).then_some(mass / weight),
         )
     })
 }

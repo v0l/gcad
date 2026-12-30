@@ -992,8 +992,8 @@ impl Model {
                     driven: format!("{name}.{}", couple.driven),
                     driver: format!("{name}.{}", couple.driver),
                     mesh: couple.mesh.clone().map(|mesh| Mesh {
-                        gear: mesh.gear.as_deref().map(&rename),
-                        pinion: mesh.pinion.as_deref().map(&rename),
+                        gear: mesh.gear.as_deref().map(rename),
+                        pinion: mesh.pinion.as_deref().map(rename),
                         ..mesh
                     }),
                     ..couple.clone()

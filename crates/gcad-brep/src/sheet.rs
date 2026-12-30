@@ -130,7 +130,7 @@ impl Sheet {
                 let len = length(d);
                 let along = |p: P2| {
                     let rel = sub(p, a);
-                    (cross(d, rel).abs() / len < tolerance).then(|| (rel.0 * d.0 + rel.1 * d.1) / len)
+                    (cross(d, rel).abs() / len < tolerance).then_some((rel.0 * d.0 + rel.1 * d.1) / len)
                 };
                 matches!((along(from), along(to)), (Some(s0), Some(s1)) if s0 > -tolerance && s1 < len + tolerance && s1 > s0)
             })
