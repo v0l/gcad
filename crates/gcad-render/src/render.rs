@@ -498,8 +498,8 @@ impl Gathered {
                 })
                 .collect();
             for (face, t) in mesh.triangles.iter().enumerate() {
-                let part = mesh.labels[t[0] as usize] as usize;
-                let paint = own.get(part).copied().flatten();
+                let label = mesh.labels.get(t[0] as usize).copied().unwrap_or_default();
+                let paint = own.get(label as usize).copied().flatten();
                 covers.push(paint.map(|paint| (paint, mesh.uvs[face])));
                 let corners = t.map(|i| i as usize + base);
                 normals.push(t.map(|i| {

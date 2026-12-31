@@ -202,7 +202,7 @@ pub(crate) fn matrix_of(xf: &Xf, y_up: bool) -> Matrix {
     let mut out = [0.0f32; 16];
     for c in 0..3 {
         for row in 0..3 {
-            out[c * 4 + row] = r[row][c] as f32;
+            out[c * 4 + row] = r[row][c] as f32 + 0.0;
         }
         out[12 + c] = t[c] as f32;
     }

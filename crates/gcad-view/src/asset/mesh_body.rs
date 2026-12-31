@@ -224,20 +224,28 @@ mod tests {
 
     #[test]
     fn asset_skin_follows_joint_scales_and_slanted_frames() {
-        use crate::mesh::rig::{Frame, ScaleKey, quat_axis_angle};
+        use crate::mesh::rig::{Frame, Linear, ScaleKey, quat_axis_angle, quat_matrix};
         let (mut scene, model, _) = arm_scene();
         let (name, rest) = model.rest_meshes().remove(0);
         let mut rig = model.rig_of(&name).unwrap().clone();
-        let frame = |degrees: f64, scale, shape| Frame {
-            turn: quat_axis_angle([0.0, 1.0, 1.0], degrees).unwrap(),
-            scale,
-            shape,
+        let times = |a: Linear, b: Linear| -> Linear {
+            a.map(|row| std::array::from_fn(|j| (0..3).map(|k| row[k] * b[k][j]).sum()))
         };
-        let slant = [[1.0, 0.2, 0.0], [0.0, 1.0, 0.0], [0.1, 0.0, 1.0]];
-        rig.frames.insert(0, frame(30.0, [1.0; 3], slant));
-        rig.frames.insert(1, frame(0.0, [1.0; 3], slant));
-        rig.frames.get_mut(&1).unwrap().turn = rig.frames[&0].turn;
-        for (t, scale) in [(0.0, [1.0; 3]), (1.0, [2.0, 1.0, 0.5])] {
+        let below = |parent: Linear, degrees: f64, scale: [f64; 3]| {
+            let turn = quat_axis_angle([0.0, 1.0, 1.0], degrees).unwrap();
+            let axes = quat_matrix(turn);
+            let back = std::array::from_fn(|i| std::array::from_fn(|j| axes[j][i]));
+            let sized = axes.map(|row| std::array::from_fn(|k| row[k] * scale[k]));
+            Frame {
+                turn,
+                scale,
+                shape: times(parent, times(sized, back)),
+            }
+        };
+        let upper = below(Frame::default().shape, 30.0, [1.0, 2.0, 0.5]);
+        rig.frames.insert(0, upper);
+        rig.frames.insert(1, below(upper.shape, -50.0, [1.5, 1.0, 0.8]));
+        for (t, scale) in [(0.0, [1.5, 1.0, 0.8]), (1.0, [2.0, 1.0, 0.5])] {
             rig.clips[0].scales.push(ScaleKey { t, bone: 1, scale });
         }
         scene.nodes.truncate(1);
@@ -251,7 +259,7 @@ mod tests {
             let pose = scene.clips[0].sample(&scene, t, false).unwrap();
             let actual = skin.deform_positions(&scene, &pose).unwrap();
             for (a, e) in actual[0].iter().zip(&expected.positions) {
-                assert!((0..3).all(|k| (a[k] - e[k]).abs() < 1e-3), "t={t}: {a:?} vs {e:?}");
+                assert!((0..3).all(|k| (a[k] - e[k]).abs() < 1e-9), "t={t}: {a:?} vs {e:?}");
             }
         }
     }

@@ -695,17 +695,30 @@ impl Rig {
     }
 
     pub fn node_rotation(&self, bone: usize, turn: Quat) -> Quat {
+        if self.frames.is_empty() {
+            return turn;
+        }
         let parent = conjugate(self.parent_frame(bone).turn);
         quat_mul(quat_mul(parent, turn), self.frame(bone).turn)
     }
 
     pub fn node_offset(&self, bone: usize, offset: P3) -> P3 {
+        if self.frames.is_empty() {
+            return offset;
+        }
         super::apply(&inverse(&self.parent_frame(bone).node()), offset)
     }
 
     pub fn inverse_bind(&self, bone: usize) -> Xf {
+        let head = self.bones[bone].head;
+        if self.frames.is_empty() {
+            return Xf {
+                r: PLAIN,
+                t: head.map(|v| -v),
+            };
+        }
         let r = inverse(&self.frame(bone).node());
-        let t = super::apply(&r, self.bones[bone].head).map(|v| 0.0 - v);
+        let t = super::apply(&r, head).map(|v| -v);
         Xf { r, t }
     }
 
