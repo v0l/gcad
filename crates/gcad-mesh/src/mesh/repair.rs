@@ -1,5 +1,5 @@
 use super::{Mesh, P3, add, cross, length, scale, sub};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub struct Cleaned {
     pub welded: usize,
@@ -195,7 +195,7 @@ impl Mesh {
     }
 
     pub fn boundary_loops(&self) -> Vec<Vec<u32>> {
-        let mut count: HashMap<(u32, u32), i32> = HashMap::new();
+        let mut count: BTreeMap<(u32, u32), i32> = BTreeMap::new();
         let mut direction: HashMap<(u32, u32), (u32, u32)> = HashMap::new();
         for t in &self.triangles {
             for k in 0..3 {
@@ -326,6 +326,35 @@ impl Mesh {
                     self.moved_to(i, p);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn separate_quads(count: usize) -> Mesh {
+        let mut mesh = Mesh::default();
+        for i in 0..count {
+            let x = 2.0 * i as f64;
+            let first = mesh.positions.len() as u32;
+            for p in [[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0], [x, 1.0, 0.0]] {
+                mesh.positions.push(p);
+            }
+            mesh.triangles.push([first, first + 1, first + 2]);
+            mesh.triangles.push([first, first + 2, first + 3]);
+        }
+        mesh
+    }
+
+    #[test]
+    fn boundary_loops_are_the_same_on_every_call() {
+        let mesh = separate_quads(32);
+        let first = mesh.boundary_loops();
+        assert_eq!(first.len(), 32);
+        for _ in 0..8 {
+            assert_eq!(mesh.boundary_loops(), first);
         }
     }
 }

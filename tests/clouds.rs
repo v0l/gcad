@@ -48,6 +48,17 @@ fn export(model: &Model, to: &str) {
 }
 
 #[test]
+fn the_reconstruct_example_exports_the_same_stl_twice() {
+    let source = include_str!("../examples/clouds/reconstruct.gcad");
+    let stl = |name: &str| {
+        let path = scratch(name);
+        export(&build(source), &path);
+        std::fs::read(path).expect("exported")
+    };
+    assert!(stl("reconstruct-first.stl") == stl("reconstruct-second.stl"));
+}
+
+#[test]
 fn cube_fixture_is_the_surface_of_the_cube_solid() {
     let solid = build("scan: rect 20 20 at=10,10\nextrude 20\n");
     let (lo, hi) = bounds(&solid);
