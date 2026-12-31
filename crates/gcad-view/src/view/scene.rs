@@ -799,8 +799,12 @@ pub fn build_lod(
             .zip(highlights.last())
             .map(|(s, h)| (s.weights.as_slice(), h.colour));
         let inks = mesh_inks(model, name, mesh, &tints);
+        let shades: &[V3] = &tints;
         let skins: Vec<_> = (0..mesh.parts.len())
-            .map(|part| textures.skin(mesh, part, tints.as_slice().get(part).copied().unwrap_or([1.0; 3])))
+            .map(|part| {
+                let tint = shades.get(part).copied().unwrap_or([1.0; 3]);
+                textures.skin(mesh, part, tint)
+            })
             .collect();
         let look = MeshLook {
             skins: &skins,
