@@ -267,7 +267,7 @@ after it. Each test checks a volume or bounding box worked out by hand.
 | flatten onto a plane | supported | `flatten at=0,0,0 normal=z`, `flatten cut ...` | `mesh::flatten_onto_a_plane`, `mesh::flatten_cut_trues_a_sole_without_crushing_the_paw` |
 | surface noise | supported | `noise 0.2 size=1 seed=3` | `mesh::noise_is_repeatable_and_bounded` |
 | relax triangles | supported | `relax 10` | `mesh::relax_evens_triangles_without_shrinking` |
-| decimate to a budget | supported | `decimate 5000`, `decimate 25%` | `mesh::decimate_to_a_budget_keeps_the_shape`, `mesh::decimate_by_share_leaves_unselected_triangles`, `mesh::decimate_keeps_part_labels`, `mesh::decimate_keeps_the_border_between_parts_fine` |
+| decimate to a budget | supported | `decimate 5000`, `decimate 25%` | `mesh::decimate_to_a_budget_keeps_the_shape`, `mesh::decimate_by_share_leaves_unselected_triangles`, `mesh::decimate_keeps_part_labels`, `mesh::decimate_keeps_the_border_between_parts_fine`, `mesh::decimating_a_skinned_arm_keeps_its_bent_volume`, `mesh::a_skin_that_moves_as_one_piece_decimates_like_no_skin` |
 | colour a part | supported | `color #ffffff part=chest gloss=0.8` | `mesh::colour_one_part`, `mesh::colour_unknown_part_lists_the_parts`, `mesh::gloss_goes_to_the_mtl`, `mesh::soft_colour_fades_across_the_border`, `mesh::obj_export_writes_soft_colours_per_vertex` |
 | metal part | supported | `color #c0c0c0 part=plate metal=1 rough=0.3` | `mesh::metal_part_glb_material_carries_the_factors`, `mesh::metal_values_are_checked`, `mesh::a_metal_sphere_renders_differently_from_a_glossy_one` |
 | a separate closed shell | supported | `eye_l: blob 1,-5,2 r=0.5 mode=shell` | `mesh::shell_is_its_own_closed_surface` |

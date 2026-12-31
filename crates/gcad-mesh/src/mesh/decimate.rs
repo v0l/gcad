@@ -196,13 +196,14 @@ impl Mesh {
             .bends
             .as_ref()
             .map(|bends| BendCost::new(self, bends, importance_of));
-        let place = |bend_cost: &Option<BendCost>, q: &Quadric, positions: &[P3], a: u32, b: u32| {
-            let best = optimum(q, positions[a as usize], positions[b as usize]);
-            match bend_cost {
-                Some(cost) => cost.place(q, positions, a, b, best),
-                None => (best, error(q, best).max(0.0)),
-            }
-        };
+        let place =
+            |bend_cost: &Option<BendCost>, q: &Quadric, positions: &[P3], a: u32, b: u32| {
+                let best = optimum(q, positions[a as usize], positions[b as usize]);
+                match bend_cost {
+                    Some(cost) => cost.place(q, positions, a, b, best),
+                    None => (best, error(q, best).max(0.0)),
+                }
+            };
         let mut quadric = vec![[0.0; 10]; n];
         for &t in &self.triangles {
             let [a, b, c] = self.corners(t);

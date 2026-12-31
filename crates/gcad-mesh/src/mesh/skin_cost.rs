@@ -135,7 +135,12 @@ impl BendCost {
         let mut areas = vec![0.0; n];
         let mut drifts: Vec<Vec<(usize, Drift)>> = bending
             .iter()
-            .map(|joints| joints.iter().map(|&j| (j, Drift::rigid(0.0, 0.0))).collect())
+            .map(|joints| {
+                joints
+                    .iter()
+                    .map(|&j| (j, Drift::rigid(0.0, 0.0)))
+                    .collect()
+            })
             .collect();
         for &t in &mesh.triangles {
             let corners = mesh.corners(t);
@@ -168,16 +173,11 @@ impl BendCost {
             .iter()
             .find(|(j, _)| *j == joint)
             .map(|(_, drift)| drift.clone())
-            .unwrap_or_else(|| {
-                Drift::rigid(weight_of(&self.bends.below[v], joint), self.areas[v])
-            })
+            .unwrap_or_else(|| Drift::rigid(weight_of(&self.bends.below[v], joint), self.areas[v]))
     }
 
     fn joints(&self, a: u32, b: u32) -> Vec<usize> {
-        let (wa, wb) = (
-            &self.bends.below[a as usize],
-            &self.bends.below[b as usize],
-        );
+        let (wa, wb) = (&self.bends.below[a as usize], &self.bends.below[b as usize]);
         let mut out: Vec<usize> = [a, b]
             .iter()
             .flat_map(|&v| self.drifts[v as usize].iter().map(|(j, _)| *j))
