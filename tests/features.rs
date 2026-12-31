@@ -71,6 +71,130 @@ fn cut_from_inside_a_cylinder() {
     assert_volume(&model, (PI * 144.0 - segment) * 65.0, 1.0e-4);
 }
 
+fn upright_span(round: bool, half: f64, turn: f64, x: f64) -> (f64, f64) {
+    if round {
+        let reach = (half * half - x * x).max(0.0).sqrt();
+        return (-reach, reach);
+    }
+    let (sin, cos) = turn.sin_cos();
+    [(x * cos, sin), (-x * sin, cos)].into_iter().fold(
+        (f64::NEG_INFINITY, f64::INFINITY),
+        |(low, high), (fixed, slope)| {
+            if slope.abs() < 1.0e-12 {
+                return if fixed.abs() <= half {
+                    (low, high)
+                } else {
+                    (0.0, 0.0)
+                };
+            }
+            let (a, b) = ((-half - fixed) / slope, (half - fixed) / slope);
+            (low.max(a.min(b)), high.min(a.max(b)))
+        },
+    )
+}
+
+fn shared_with_disc(
+    round: bool,
+    half: f64,
+    turn: f64,
+    (across, height): (f64, f64),
+    start: f64,
+) -> f64 {
+    let steps = 20000;
+    let widest = half * 2.0_f64.sqrt();
+    let step = 2.0 * widest / steps as f64;
+    (0..steps)
+        .map(|i| {
+            let x = -widest + (i as f64 + 0.5) * step;
+            let (low, high) = upright_span(round, half, turn, x);
+            let rise = (height + high).min(10.0) - (height + low).max(0.0);
+            let wall = (400.0 - (across + x).powi(2)).max(0.0).sqrt();
+            let run = wall - start.max(-wall);
+            rise.max(0.0) * run.max(0.0) * step
+        })
+        .sum()
+}
+
+#[test]
+fn tool_across_a_round_wall_centred_on_an_end_face() {
+    let tools = [
+        ("circle d=10", true, 5.0),
+        ("circle d=20", true, 10.0),
+        ("circle d=30", true, 15.0),
+        ("rect 20 20", false, 10.0),
+    ];
+    let placements = [
+        (0.0, 0.0, 0.0),
+        (0.0, 5.0, 0.0),
+        (90.0, 0.0, 0.0),
+        (30.0, 0.0, 0.0),
+        (0.0, 0.0, 10.0),
+        (0.0, 0.0, -25.0),
+    ];
+    let disc = PI * 400.0 * 10.0;
+    let mut failures = Vec::new();
+    for (shape, round, half) in tools {
+        let area = if round {
+            PI * half * half
+        } else {
+            4.0 * half * half
+        };
+        for height in [0.0, 3.0, 10.0] {
+            for (turn, across, start) in placements {
+                let turn = f64::to_radians(turn);
+                let at = (
+                    across * turn.cos() + height * turn.sin(),
+                    height * turn.cos() - across * turn.sin(),
+                );
+                let shared = shared_with_disc(round, half, turn, (across, height), start);
+                for (op, offset, expected) in [
+                    ("extrude 50", start, disc + area * 50.0 - shared),
+                    ("cut 50", -start, disc - shared),
+                    ("extrude 50 mode=cut", start, disc - shared),
+                    ("extrude 50 mode=intersect", start, shared),
+                ] {
+                    let source = format!(
+                        "circle d=40\na: extrude 10\nplane XZ rz={} offset={offset}\n{shape} at={:.9},{:.9}\nb: {op}",
+                        turn.to_degrees(),
+                        at.0,
+                        at.1,
+                    );
+                    let lines = gcad::parse::parse_program(&source).expect("parses");
+                    let result = gcad::model::run(&lines);
+                    if let Some((_, Err(error))) = result.steps.last() {
+                        failures.push(format!("{source:?}: {error:#}"));
+                        continue;
+                    }
+                    let faces: usize = result
+                        .model
+                        .solids()
+                        .iter()
+                        .map(|solid| solid.face_iter().count())
+                        .sum();
+                    let found = volume(&result.model);
+                    if faces == 0 || (found - expected).abs() > expected * 1.0e-3 {
+                        failures.push(format!("{source:?}: {faces} faces, {found} not {expected}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failed\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn cut_keeps_its_radius_beside_a_thin_edge_of_the_solid() {
+    let model =
+        build("circle d=40\na: extrude 10\nplane XZ offset=-10\ncircle d=20 at=0,3\nb: cut 50");
+    let shared = shared_with_disc(true, 10.0, 0.0, (0.0, 3.0), 10.0);
+    assert_volume(&model, PI * 4000.0 - shared, 5.0e-4);
+}
+
 #[test]
 fn cut_beside_a_taller_block() {
     assert_volume(

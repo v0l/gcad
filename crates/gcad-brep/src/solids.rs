@@ -463,6 +463,24 @@ pub(crate) fn clear_round_walls(
             .filter(|other| own.outline.iter().all(|&p| contains(&other.outline, p)))
             .count()
     };
+    let curved_faces: Vec<Vec<(f64, f64)>> = select::faces(solid)
+        .iter()
+        .filter(|face| !matches!(face.oriented_surface(), Surface::Plane(_)))
+        .map(|face| {
+            face.boundaries()
+                .iter()
+                .flat_map(|wire| outline(wire, frame))
+                .collect()
+        })
+        .collect();
+    let has_wall_on = |center: (f64, f64), radius: f64| {
+        curved_faces.iter().any(|points| {
+            points.iter().all(|p| {
+                let reach = (p.0 - center.0).hypot(p.1 - center.1);
+                (reach - radius).abs() < 4.0 * tolerance
+            })
+        })
+    };
     let mut profiles = profiles;
     for index in circles {
         let Profile::Circle { center, diameter } = profiles[index] else {
@@ -491,7 +509,7 @@ pub(crate) fn clear_round_walls(
                     .all(|&offset| !ring(offset, h).any(inside))
             })
         };
-        if radius > margin && walled() && open() {
+        if radius > margin && has_wall_on(center, radius) && walled() && open() {
             profiles[index] = Profile::Circle {
                 center,
                 diameter: diameter + outward * 2.0 * margin,
