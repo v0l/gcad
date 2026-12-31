@@ -461,6 +461,7 @@ impl Mesh {
             layers: Vec::new(),
             uvs: Vec::new(),
             textures: Vec::new(),
+            maps: Vec::new(),
         };
         (mesh, representative)
     }

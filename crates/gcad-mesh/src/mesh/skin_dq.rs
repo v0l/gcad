@@ -1,10 +1,32 @@
-use super::rig::{Quat, Weights, Xf, quat_mul};
-use super::{P3, add, cross, scale, sub};
+use super::rig::{Linear, PLAIN, Quat, Weights, Xf, product, quat_matrix, quat_mul, transposed};
+use super::{P3, add, cross, dot, length, normalized, scale, sub};
+
+const FLAT: f64 = 1.0e-6;
+const RIGID: f64 = 1.0e-9;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dual {
     pub real: Quat,
     pub dual: Quat,
+    pub stretch: Option<Linear>,
+}
+
+pub fn turn_of(m: &Linear) -> Quat {
+    let columns = transposed(m);
+    let mirrored = dot(columns[0], cross(columns[1], columns[2])) < 0.0;
+    let sign = if mirrored { -1.0 } else { 1.0 };
+    let seeds = columns.map(|c| scale(normalized(c), sign));
+    let across = |found: &[P3]| {
+        seeds
+            .into_iter()
+            .chain(PLAIN)
+            .map(|seed| found.iter().fold(seed, |v, a| sub(v, scale(*a, dot(v, *a)))))
+            .find(|v| length(*v) > FLAT)
+            .map_or([0.0; 3], normalized)
+    };
+    let x = across(&[]);
+    let y = across(&[x]);
+    quat_of(&transposed(&[x, y, cross(x, y)]))
 }
 
 pub fn quat_of(m: &[[f64; 3]; 3]) -> Quat {
@@ -48,10 +70,16 @@ pub fn quat_of(m: &[[f64; 3]; 3]) -> Quat {
 
 impl Dual {
     pub fn of(xf: &Xf) -> Dual {
-        let real = quat_of(&xf.r);
+        let real = turn_of(&xf.r);
+        let stretch = product(&transposed(&quat_matrix(real)), &xf.r);
+        let rigid = (0..3).all(|i| length(sub(stretch[i], PLAIN[i])) <= RIGID);
         let t = [xf.t[0], xf.t[1], xf.t[2], 0.0];
         let dual = quat_mul(t, real).map(|v| v * 0.5);
-        Dual { real, dual }
+        Dual {
+            real,
+            dual,
+            stretch: (!rigid).then_some(stretch),
+        }
     }
 
     fn apply(&self, p: P3) -> P3 {
@@ -90,7 +118,16 @@ pub fn blend_point(p: P3, weights: &[(usize, f64)], xf: &[Xf], duals: &[Dual], d
             dual[k] += q.dual[k] * sign;
         }
     }
-    let skinned = Dual { real, dual }.apply(p);
+    let sized = if weights.iter().any(|&(b, _)| duals[b].stretch.is_some()) {
+        weights.iter().fold([0.0; 3], |sum, &(b, w)| {
+            let own = duals[b].stretch.map_or(p, |m| super::apply(&m, p));
+            add(sum, scale(own, w))
+        })
+    } else {
+        p
+    };
+    let stretch = None;
+    let skinned = Dual { real, dual, stretch }.apply(sized);
     if dq >= 1.0 {
         return skinned;
     }
@@ -120,6 +157,18 @@ mod tests {
         Xf {
             r: quat_matrix(quat_axis_angle(axis, degrees).unwrap()),
             t,
+        }
+    }
+
+    #[test]
+    fn one_scaled_bone_moves_a_point_like_its_matrix() {
+        let turned = xf([1.0, 2.0, 0.5], 70.0, [3.0, -1.0, 2.0]);
+        for size in [[2.0, 1.0, 0.5], [-1.0, 1.0, 1.0], [0.0, 1.0, 1.0], [0.0; 3]] {
+            let r = turned.r.map(|row| [0, 1, 2].map(|k| row[k] * size[k]));
+            let x = Xf { r, t: turned.t };
+            let p = [1.0, 2.0, 3.0];
+            let got = blend_point(p, &[(0, 1.0)], &[x], &[Dual::of(&x)], 1.0);
+            assert!(length(sub(got, x.apply(p))) < 1.0e-9, "{size:?}: {got:?}");
         }
     }
 

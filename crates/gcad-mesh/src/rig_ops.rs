@@ -255,6 +255,10 @@ impl Scene {
             });
         }
         let count = added.len();
+        let frames: Vec<(usize, rig::Frame)> = index_of
+            .iter()
+            .filter_map(|(from, to)| Some((*to, rig.frames.get(from)?.mirrored(axis))))
+            .collect();
         let twists: Vec<skin_twist::Twist> = rig
             .twists
             .iter()
@@ -269,6 +273,7 @@ impl Scene {
             })
             .collect();
         self.mesh_body.rig.bones.extend(added);
+        self.mesh_body.rig.frames.extend(frames);
         self.mesh_body.rig.twists.extend(twists);
         Ok(format!(
             "{count} bone(s) mirrored; {} bone(s) in the skeleton",
@@ -584,6 +589,7 @@ impl Scene {
             Some("reset") => {
                 self.mesh_body.rig.pose.clear();
                 self.mesh_body.rig.moved.clear();
+                self.mesh_body.rig.scaled.clear();
                 return self.pose_summary("pose reset");
             }
             Some(other) => bail!("`pose` takes `reset`, `bone=`, or `clip=`, got `{other}`"),
@@ -637,6 +643,7 @@ impl Scene {
             fps,
             keys: Vec::new(),
             moves: Vec::new(),
+            scales: Vec::new(),
             morphs: Vec::new(),
         });
         self.mesh_body.clip = Some(rig.clips.len() - 1);

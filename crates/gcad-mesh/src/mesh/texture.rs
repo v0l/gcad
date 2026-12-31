@@ -28,6 +28,30 @@ pub struct Texture {
     pub double_sided: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Map {
+    pub texture: Arc<Texture>,
+    pub strength: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Maps {
+    pub normal: Option<Map>,
+    pub metal_rough: Option<Map>,
+    pub occlusion: Option<Map>,
+    pub glow: Option<Map>,
+    pub glow_colour: [f64; 3],
+}
+
+impl Maps {
+    pub fn is_empty(&self) -> bool {
+        [&self.normal, &self.metal_rough, &self.occlusion, &self.glow]
+            .iter()
+            .all(|m| m.is_none())
+            && self.glow_colour == [0.0; 3]
+    }
+}
+
 const INWARD: f64 = 1.0e-3;
 const UV_STEPS: f64 = 1_048_576.0;
 
@@ -44,6 +68,10 @@ impl Mesh {
         self.textures.get(part)?.as_ref()
     }
 
+    pub fn maps_of(&self, part: usize) -> Option<&Arc<Maps>> {
+        self.maps.get(part)?.as_ref()
+    }
+
     pub fn follow(&mut self, before: &Mesh, rig: Option<&mut Rig>) {
         self.carry_uvs(before);
         if let Some(rig) = rig {
@@ -52,6 +80,9 @@ impl Mesh {
     }
 
     pub fn carry_uvs(&mut self, from: &Mesh) {
+        if self.maps.is_empty() {
+            self.maps = from.maps.clone();
+        }
         if !from.has_uvs() || self.has_uvs() {
             return;
         }
@@ -129,6 +160,18 @@ impl Mesh {
     }
 
     pub(crate) fn merge_uvs(&mut self, other: &Mesh, parts: &[u16]) {
+        fn fill<T: Clone>(mine: &mut Vec<Option<T>>, theirs: &[Option<T>], parts: &[u16], n: usize) {
+            mine.resize(n, None);
+            for (part, theirs) in parts.iter().zip(theirs) {
+                let slot = &mut mine[*part as usize];
+                if slot.is_none() {
+                    slot.clone_from(theirs);
+                }
+            }
+        }
+        if !self.maps.is_empty() || !other.maps.is_empty() {
+            fill(&mut self.maps, &other.maps, parts, self.parts.len());
+        }
         if !self.has_uvs() && !other.has_uvs() {
             self.uvs.clear();
             self.textures.clear();
@@ -140,13 +183,7 @@ impl Mesh {
             self.triangles.len() + other.triangles.len(),
             Default::default(),
         );
-        self.textures.resize(self.parts.len(), None);
-        for (part, texture) in parts.iter().zip(&other.textures) {
-            let slot = &mut self.textures[*part as usize];
-            if slot.is_none() {
-                slot.clone_from(texture);
-            }
-        }
+        fill(&mut self.textures, &other.textures, parts, self.parts.len());
     }
 }
 

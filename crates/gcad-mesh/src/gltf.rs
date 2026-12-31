@@ -2,7 +2,7 @@ use crate::glb::{ARRAY_BUFFER, Buffer, ELEMENT_ARRAY_BUFFER, UNSIGNED_INT, UNSIG
 use crate::interp::Detail;
 use crate::mesh::bake::bake_normals;
 use crate::mesh::rig::{IDENTITY_QUAT, Rig, Weights};
-use crate::mesh::texture::{Alpha, Texture};
+use crate::mesh::texture::{Alpha, Map, Texture};
 use crate::mesh::uv::{Expanded, expand};
 use crate::mesh::{Mesh, P3, length};
 use anyhow::Result;
@@ -117,6 +117,8 @@ pub fn fit(glb: &[u8], fit: &Fit) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+const GLOW_POWER: &str = "KHR_materials_emissive_strength";
+
 pub(crate) fn y_up(p: P3) -> P3 {
     [p[0], p[2], -p[1]]
 }
@@ -124,6 +126,10 @@ pub(crate) fn y_up(p: P3) -> P3 {
 #[cfg(feature = "glb-read")]
 pub(crate) fn z_up(p: P3) -> P3 {
     [p[0], -p[2], p[1]]
+}
+
+pub(crate) fn sizes_turned(s: P3) -> P3 {
+    [s[0], s[2], s[1]]
 }
 
 #[cfg(feature = "glb-read")]
@@ -468,6 +474,38 @@ fn emit_level(
                 Alpha::Blend => material["alphaMode"] = json!("BLEND"),
             }
         }
+        if let Some(maps) = mesh.maps_of(part) {
+            let mut slot = |map: &Option<Map>, strength: &str| {
+                let map = map.as_ref().filter(|_| mesh.has_uvs())?;
+                let mut slot = json!({"index": looks.kept(b, &map.texture)});
+                if own_set > 0 {
+                    slot["texCoord"] = json!(own_set);
+                }
+                if map.strength != 1.0 {
+                    slot[strength] = json!(map.strength);
+                }
+                Some(slot)
+            };
+            if let Some(slot) = slot(&maps.normal, "scale").filter(|_| normal_texture.is_none()) {
+                material["normalTexture"] = slot;
+            }
+            if let Some(slot) = slot(&maps.metal_rough, "") {
+                material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = slot;
+            }
+            if let Some(slot) = slot(&maps.occlusion, "strength") {
+                material["occlusionTexture"] = slot;
+            }
+            if let Some(slot) = slot(&maps.glow, "") {
+                material["emissiveTexture"] = slot;
+            }
+            let power = maps.glow_colour.iter().copied().fold(1.0, f64::max);
+            if maps.glow_colour != [0.0; 3] {
+                material["emissiveFactor"] = json!(maps.glow_colour.map(|c| c / power));
+            }
+            if power > 1.0 {
+                material["extensions"] = json!({GLOW_POWER: {"emissiveStrength": power}});
+            }
+        }
         looks.materials.push(material);
         let mut primitive = json!({
             "attributes": attributes,
@@ -629,13 +667,17 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
             let base = nodes.len();
             let rest_pose = rig.effective(&rig.pose);
             for (i, bone) in rig.bones.iter().enumerate() {
-                let q = quat_y_up(rest_pose.get(&i).copied().unwrap_or(IDENTITY_QUAT));
+                let turn = rest_pose.get(&i).copied().unwrap_or(IDENTITY_QUAT);
+                let q = quat_y_up(rig.node_rotation(i, turn));
                 let n = (q.iter().map(|v| v * v).sum::<f64>()).sqrt();
                 let mut joint = json!({
                     "name": bone.name,
-                    "translation": y_up(rig.posed_offset(i)),
+                    "translation": y_up(rig.node_offset(i, rig.posed_offset(i))),
                     "rotation": q.map(|v| v / n),
                 });
+                if rig.posed_scale(i) != [1.0; 3] {
+                    joint["scale"] = json!(sizes_turned(rig.posed_scale(i)));
+                }
                 let children: Vec<usize> = rig.children(i).into_iter().map(|c| base + c).collect();
                 if !children.is_empty() {
                     joint["children"] = json!(children);
@@ -645,28 +687,9 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
                     scene.push(base + i);
                 }
             }
-            let mut inverse = Vec::new();
-            for bone in &rig.bones {
-                let h = y_up(bone.head);
-                inverse.extend([
-                    1.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    1.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    1.0,
-                    0.0,
-                    -h[0] as f32,
-                    -h[1] as f32,
-                    -h[2] as f32,
-                    1.0,
-                ]);
-            }
+            let inverse: Vec<f32> = (0..rig.bones.len())
+                .flat_map(|bone| crate::script::matrix_of(&rig.inverse_bind(bone), true))
+                .collect();
             let ibm = b.floats(&inverse, 16, "MAT4", None, false);
             skins.push(json!({
                 "name": body.name,
@@ -687,7 +710,7 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
                     let rotations: Vec<f32> = rotations_of
                         .iter()
                         .flat_map(|k| {
-                            let q = quat_y_up(k.1);
+                            let q = quat_y_up(rig.node_rotation(bone, k.1));
                             let n = (q.iter().map(|v| v * v).sum::<f64>()).sqrt();
                             q.map(|v| (v / n) as f32)
                         })
@@ -710,7 +733,10 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
                     let rest = rig.local_offset(bone);
                     let offsets: Vec<f32> = keys
                         .iter()
-                        .flat_map(|k| y_up(crate::mesh::add(rest, k.offset)).map(|v| v as f32))
+                        .flat_map(|k| {
+                            let at = rig.node_offset(bone, crate::mesh::add(rest, k.offset));
+                            y_up(at).map(|v| v as f32)
+                        })
                         .collect();
                     let input = b.floats(&times, 1, "SCALAR", None, true);
                     let output = b.floats(&offsets, 3, "VEC3", None, false);
@@ -719,6 +745,22 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
                     channels.push(json!({
                         "sampler": samplers.len() - 1,
                         "target": {"node": base + bone, "path": "translation"},
+                    }));
+                }
+                for bone in 0..rig.bones.len() {
+                    let keys = clip.bone_scales(bone);
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    let times: Vec<f32> = keys.iter().map(|k| k.t as f32).collect();
+                    let input = b.floats(&times, 1, "SCALAR", None, true);
+                    let sizes = flat(keys.iter().map(|k| sizes_turned(k.scale)));
+                    let output = b.floats(&sizes, 3, "VEC3", None, false);
+                    samplers
+                        .push(json!({"input": input, "output": output, "interpolation": "LINEAR"}));
+                    channels.push(json!({
+                        "sampler": samplers.len() - 1,
+                        "target": {"node": base + bone, "path": "scale"},
                     }));
                 }
                 let track = rig.target_track(clip_index);
@@ -783,8 +825,15 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
         root["textures"] = json!(looks.textures);
         root["samplers"] = json!(samplers);
     }
+    let mut extensions = Vec::new();
     if nodes.iter().any(|n| n.get("extensions").is_some()) {
-        root["extensionsUsed"] = json!(["MSFT_lod"]);
+        extensions.push("MSFT_lod");
+    }
+    if looks.materials.iter().any(|m| m.get("extensions").is_some()) {
+        extensions.push(GLOW_POWER);
+    }
+    if !extensions.is_empty() {
+        root["extensionsUsed"] = json!(extensions);
     }
     if !skins.is_empty() {
         root["skins"] = json!(skins);

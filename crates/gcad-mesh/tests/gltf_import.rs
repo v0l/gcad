@@ -103,6 +103,7 @@ fn played(bytes: &[u8], clip: Option<usize>, t: f64) -> Vec<[Corner; 3]> {
             (t.map(f64::from), q.map(f64::from), s.map(f64::from))
         })
         .collect();
+    let mirrored: Vec<bool> = local.iter().map(|(_, _, s)| s.iter().product::<f64>() < 0.0).collect();
     let mut weights: HashMap<usize, Vec<f64>> = HashMap::new();
     for node in file.nodes() {
         if let Some(mesh) = node.mesh() {
@@ -157,7 +158,8 @@ fn played(bytes: &[u8], clip: Option<usize>, t: f64) -> Vec<[Corner; 3]> {
         m
     };
     let mut order = Vec::new();
-    let mut stack: Vec<_> = file.default_scene().unwrap().nodes().collect();
+    let scene = file.default_scene().or(file.scenes().next()).unwrap();
+    let mut stack: Vec<_> = scene.nodes().collect();
     stack.reverse();
     while let Some(node) = stack.pop() {
         let mut children: Vec<_> = node.children().collect();
@@ -169,13 +171,14 @@ fn played(bytes: &[u8], clip: Option<usize>, t: f64) -> Vec<[Corner; 3]> {
     for node in order {
         let Some(mesh) = node.mesh() else { continue };
         let own = world(node.index());
+        let chain = std::iter::successors(Some(node.index()), |n| parents.get(n).copied());
+        let flipped = node.skin().is_none() && chain.filter(|n| mirrored[*n]).count() % 2 == 1;
         let joints: Option<Vec<Mat>> = node.skin().map(|skin| {
             let inverses: Vec<Mat> = skin
                 .reader(data)
                 .read_inverse_bind_matrices()
-                .unwrap()
-                .map(|m| m.map(|c| c.map(f64::from)))
-                .collect();
+                .map(|all| all.map(|m| m.map(|c| c.map(f64::from))).collect())
+                .unwrap_or_else(|| vec![shift([0.0; 3]); skin.joints().count()]);
             skin.joints()
                 .zip(&inverses)
                 .map(|(j, m)| product(&world(j.index()), m))
@@ -221,7 +224,8 @@ fn played(bytes: &[u8], clip: Option<usize>, t: f64) -> Vec<[Corner; 3]> {
                 Some(i) => i.into_u32().collect(),
                 None => (0..points.len() as u32).collect(),
             };
-            for t in indices.as_chunks::<3>().0 {
+            for &[a, b, c] in indices.as_chunks::<3>().0 {
+                let t = if flipped { [a, c, b] } else { [a, b, c] };
                 let [a, b, c] = t.map(|i| rest[i as usize]);
                 if a != b && b != c && c != a {
                     out.push(t.map(|i| {
@@ -331,6 +335,10 @@ fn floats(b: &mut Buffer, values: &[f64], width: usize) -> usize {
 }
 
 fn arm() -> Vec<u8> {
+    arm_with(|_, _| {})
+}
+
+fn arm_with(edit: impl Fn(&mut Buffer, &mut serde_json::Value)) -> Vec<u8> {
     let mut b = Buffer::default();
     let armature = ([0.2, 0.0, 0.1], turn(0, -90.0), [0.01; 3]);
     let upper = ([0.0, 0.0, 10.0], turn(2, 30.0), [1.0; 3]);
@@ -393,7 +401,7 @@ fn arm() -> Vec<u8> {
     let swells = floats(&mut b, &[0.0, 0.0, 1.0, 0.25, 0.5, 1.0], 1);
     let picture = b.view(PNG, None);
 
-    b.finish(json!({
+    let mut doc = json!({
         "asset": {"version": "2.0"},
         "scene": 0,
         "scenes": [{"nodes": [0, 4, 5]}],
@@ -448,8 +456,132 @@ fn arm() -> Vec<u8> {
                 "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}],
             },
         ],
+    });
+    edit(&mut b, &mut doc);
+    b.finish(doc).unwrap()
+}
+
+fn scale_keys(b: &mut Buffer, doc: &mut serde_json::Value, node: usize, way: &str, sizes: &[P3]) {
+    let output = floats(b, sizes.as_flattened(), 3);
+    let clip = &mut doc["animations"][0];
+    let input = clip["samplers"][0]["input"].clone();
+    let samplers = clip["samplers"].as_array_mut().unwrap();
+    samplers.push(json!({"input": input, "output": output, "interpolation": way}));
+    let sampler = samplers.len() - 1;
+    let channel = json!({"sampler": sampler, "target": {"node": node, "path": "scale"}});
+    clip["channels"].as_array_mut().unwrap().push(channel);
+}
+
+type Scaling = fn(&mut Buffer, &mut serde_json::Value);
+
+#[test]
+fn joint_scales_play_as_the_file_says_and_again_after_export() {
+    let cases: [(&str, Scaling); 7] = [
+        ("even keys", |b, doc| {
+            scale_keys(b, doc, 2, "LINEAR", &[[1.0; 3], [2.0; 3], [0.5; 3]]);
+        }),
+        ("uneven keys on parent and child", |b, doc| {
+            scale_keys(b, doc, 1, "LINEAR", &[[1.0; 3], [2.0, 1.0, 0.5], [1.0, 3.0, 1.0]]);
+            scale_keys(b, doc, 2, "STEP", &[[1.0, 2.0, 3.0], [1.0; 3], [0.5, 1.0, 1.0]]);
+        }),
+        ("spline keys", |b, doc| {
+            let (flat, rise) = ([0.0; 3], [0.5, -0.5, 1.0]);
+            let keys = [flat, [1.0; 3], rise, rise, [2.0, 1.0, 1.0], flat, flat, [1.0; 3], flat];
+            scale_keys(b, doc, 2, "CUBICSPLINE", &keys);
+        }),
+        ("uneven scales at rest", |_, doc| {
+            doc["nodes"][1]["scale"] = json!([1.0, 2.0, 0.5]);
+            doc["nodes"][2]["scale"] = json!([3.0, 1.0, 1.0]);
+        }),
+        ("an uneven node above the skeleton", |b, doc| {
+            doc["nodes"][0]["scale"] = json!([0.01, 0.02, 0.01]);
+            scale_keys(b, doc, 2, "LINEAR", &[[1.0; 3], [2.0, 1.0, 1.0], [1.0; 3]]);
+        }),
+        ("mirrored joints", |b, doc| {
+            doc["nodes"][0]["scale"] = json!([-0.01, 0.01, 0.01]);
+            doc["nodes"][1]["scale"] = json!([1.0, -2.0, 1.0]);
+            scale_keys(b, doc, 2, "LINEAR", &[[-1.0, 1.0, 1.0], [-2.0, 1.0, 1.0], [-1.0; 3]]);
+        }),
+        ("a joint that shrinks to nothing", |b, doc| {
+            scale_keys(b, doc, 2, "LINEAR", &[[1.0; 3], [0.0; 3], [1.0; 3]]);
+        }),
+    ];
+    for (name, edit) in cases {
+        println!("{name}");
+        let file = check(&arm_with(edit), 2.0e-3);
+        assert!(file.unread.is_empty(), "{name}: {:?}", file.unread);
+    }
+}
+
+#[test]
+fn a_scaled_rig_turned_and_moved_plays_turned_and_moved() {
+    let mut file = read_glb(&arm_with(|b, doc| {
+        doc["nodes"][1]["scale"] = json!([1.0, 2.0, 0.5]);
+        scale_keys(b, doc, 2, "LINEAR", &[[1.0; 3], [2.0, 1.0, 0.5], [1.0, 3.0, 1.0]]);
     }))
-    .unwrap()
+    .unwrap();
+    let spin = turn(0, 90.0);
+    let place = |p: P3| [p[0] + 3.0, -p[2], p[1] - 1.0];
+    let before: Vec<_> = moments(&file).into_iter().map(|(c, t)| posed(&file, c, t)).collect();
+    file.rig.transform(place, spin);
+    file.mesh = file.mesh.transformed(place, false);
+    for ((clip, t), before) in moments(&file).into_iter().zip(before) {
+        let want: Vec<_> = before.iter().map(|f| f.map(|(p, uv)| (place(p), uv))).collect();
+        let (p, _) = worst(&want, &posed(&file, clip, t));
+        assert!(p < 1.0e-9, "clip {clip:?} at {t}: {p}");
+    }
+}
+
+#[test]
+fn normal_roughness_occlusion_and_glow_maps_are_carried_with_their_strengths() {
+    let bytes = arm_with(|_, doc| {
+        doc["textures"] = json!([{"source": 0, "sampler": 0}, {"source": 0}]);
+        doc["materials"][0] = json!({
+            "name": "skin",
+            "pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 0},
+                "metallicRoughnessTexture": {"index": 1},
+            },
+            "normalTexture": {"index": 0, "scale": 0.5},
+            "occlusionTexture": {"index": 1, "strength": 0.25},
+            "emissiveTexture": {"index": 1},
+            "emissiveFactor": [1.0, 0.5, 0.25],
+        });
+        doc["materials"][1] = json!({"name": "steel", "normalTexture": {"index": 1}});
+    });
+    let file = read_glb(&bytes).unwrap();
+    assert!(file.unread.is_empty(), "{:?}", file.unread);
+    let back = read_glb(&exported(&file)).unwrap();
+    let skin = file.mesh.parts.iter().position(|p| p == "skin").unwrap();
+    assert_eq!(file.surfaces[skin].metal, Some((1.0, 1.0)));
+    for file in [&file, &back] {
+        let part = |name: &str| file.mesh.parts.iter().position(|p| p == name).unwrap();
+        let maps = file.mesh.maps_of(part("skin")).unwrap();
+        let strengths = [&maps.normal, &maps.metal_rough, &maps.occlusion, &maps.glow]
+            .map(|m| m.as_ref().map(|m| m.strength));
+        assert_eq!(strengths, [Some(0.5), Some(1.0), Some(0.25), Some(1.0)]);
+        assert_eq!(maps.glow_colour, [1.0, 0.5, 0.25]);
+        let normal = &maps.normal.as_ref().unwrap().texture;
+        assert_eq!((normal.bytes.as_slice(), normal.wrap), (PNG, [10497, 33648]));
+        let occlusion = &maps.occlusion.as_ref().unwrap().texture;
+        assert!(Arc::ptr_eq(occlusion, &maps.metal_rough.as_ref().unwrap().texture));
+        let steel = file.mesh.maps_of(part("steel")).unwrap();
+        assert!(steel.normal.is_some() && steel.glow.is_none());
+        assert!(file.mesh.texture_of(part("steel")).is_none());
+        assert!(file.mesh.has_uvs());
+    }
+}
+
+#[test]
+fn a_map_on_other_uvs_is_named_as_not_read() {
+    let bytes = arm_with(|b, doc| {
+        let other = floats(b, &[0.5; 6], 2);
+        doc["meshes"][1]["primitives"][0]["attributes"]["TEXCOORD_1"] = json!(other);
+        doc["materials"][1]["occlusionTexture"] = json!({"index": 0, "texCoord": 1});
+    });
+    let file = read_glb(&bytes).unwrap();
+    assert_eq!(file.unread, ["maps with their own UVs"]);
+    assert!(file.mesh.maps.iter().all(Option::is_none));
 }
 
 #[test]

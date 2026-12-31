@@ -120,6 +120,7 @@ pub fn poses(rig: &Rig) -> Vec<(String, Rig)> {
             .iter()
             .map(|k| k.t)
             .chain(clip.moves.iter().map(|k| k.t))
+            .chain(clip.scales.iter().map(|k| k.t))
             .collect();
         times.sort_by(f64::total_cmp);
         times.dedup_by(|a, b| (*a - *b).abs() < 1.0e-9);
@@ -441,6 +442,7 @@ mod tests {
                     },
                 ],
                 moves: Vec::new(),
+                scales: Vec::new(),
                 morphs: Vec::new(),
             }],
             ..Default::default()

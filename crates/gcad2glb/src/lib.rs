@@ -13,8 +13,8 @@ pub use gcad_mesh;
 pub use gcad_mesh::gltf::Fit;
 pub use gcad_mesh::interp::LodSize;
 pub use gcad_mesh::{
-    Body, Clip, Error, Joint, Matrix, Model, MorphTarget, MoveTrack, NormalMap, Part, Track,
-    WeightTrack,
+    Body, Clip, Error, Joint, Matrix, Model, MorphTarget, MoveTrack, NormalMap, Part, ScaleTrack,
+    Track, WeightTrack,
 };
 
 #[derive(Clone, Debug, PartialEq)]

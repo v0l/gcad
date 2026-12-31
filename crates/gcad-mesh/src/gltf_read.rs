@@ -1,7 +1,7 @@
 use crate::gltf::{encoded, linear, z_up};
 use crate::gltf_skeleton::{Skeleton, Tree, mirrors, moved, turned, unique};
 use crate::mesh::rig::{Morph, Rig, Weights, trim};
-use crate::mesh::texture::{Alpha, Corners, Texture, flipped};
+use crate::mesh::texture::{Alpha, Corners, Map, Maps, Texture, flipped};
 use crate::mesh::{Mesh, P3};
 use anyhow::{Context, Result, anyhow, bail};
 use gltf::buffer::Source;
@@ -26,6 +26,79 @@ pub struct Imported {
 
 type Influences = Vec<(Vec<[u16; 4]>, Vec<[f32; 4]>)>;
 
+#[derive(Clone, Copy, PartialEq)]
+struct Layout {
+    set: u32,
+    offset: [f32; 2],
+    rotation: f32,
+    scale: [f32; 2],
+}
+
+impl Layout {
+    fn plain(set: u32) -> Layout {
+        Layout {
+            set,
+            offset: [0.0; 2],
+            rotation: 0.0,
+            scale: [1.0; 2],
+        }
+    }
+
+    fn of(info: &gltf::texture::Info<'_>) -> Layout {
+        match info.texture_transform() {
+            None => Layout::plain(info.tex_coord()),
+            Some(by) => Layout {
+                set: by.tex_coord().unwrap_or(info.tex_coord()),
+                offset: by.offset(),
+                rotation: by.rotation(),
+                scale: by.scale(),
+            },
+        }
+    }
+
+    fn extended(set: u32, transform: Option<&serde_json::Value>) -> Layout {
+        let mut out = Layout::plain(set);
+        let Some(by) = transform else {
+            return out;
+        };
+        let read = |key: &str| by.get(key).cloned().unwrap_or_default();
+        out.set = serde_json::from_value(read("texCoord")).unwrap_or(out.set);
+        out.offset = serde_json::from_value(read("offset")).unwrap_or(out.offset);
+        out.rotation = serde_json::from_value(read("rotation")).unwrap_or(out.rotation);
+        out.scale = serde_json::from_value(read("scale")).unwrap_or(out.scale);
+        out
+    }
+
+    fn place(&self, uv: [f32; 2]) -> [f32; 2] {
+        let (sin, cos) = self.rotation.sin_cos();
+        let [u, v] = [0, 1].map(|k| uv[k] * self.scale[k]);
+        let [x, y] = self.offset;
+        [cos * u + sin * v + x, cos * v - sin * u + y]
+    }
+}
+
+type Slot<'a> = Option<(gltf::Texture<'a>, Layout, f64)>;
+
+fn slots<'a>(material: &gltf::Material<'a>) -> [Slot<'a>; 4] {
+    let info = |i: gltf::texture::Info<'a>| (i.texture(), Layout::of(&i), 1.0);
+    const TRANSFORM: &str = "KHR_texture_transform";
+    [
+        material.normal_texture().map(|t| {
+            let layout = Layout::extended(t.tex_coord(), t.extension_value(TRANSFORM));
+            (t.texture(), layout, f64::from(t.scale()))
+        }),
+        material
+            .pbr_metallic_roughness()
+            .metallic_roughness_texture()
+            .map(info),
+        material.occlusion_texture().map(|t| {
+            let layout = Layout::extended(t.tex_coord(), t.extension_value(TRANSFORM));
+            (t.texture(), layout, f64::from(t.strength()))
+        }),
+        material.emissive_texture().map(info),
+    ]
+}
+
 struct Reader<'a> {
     blob: &'a [u8],
     tree: Tree,
@@ -33,7 +106,7 @@ struct Reader<'a> {
     skin: Weights,
     morphs: Vec<Morph>,
     morph_of: HashMap<(usize, usize), usize>,
-    textures: HashMap<(usize, usize), Arc<Texture>>,
+    textures: HashMap<(usize, Option<usize>), Arc<Texture>>,
     images: HashMap<usize, Option<image::RgbaImage>>,
     mesh: Mesh,
     surfaces: Vec<Surface>,
@@ -93,9 +166,9 @@ impl<'a> Reader<'a> {
     fn texture(
         &mut self,
         texture: &gltf::Texture<'_>,
-        material: &gltf::Material<'_>,
+        material: Option<&gltf::Material<'_>>,
     ) -> Option<Arc<Texture>> {
-        let key = (texture.index(), material.index()?);
+        let key = (texture.index(), material.and_then(|m| m.index()));
         if let Some(kept) = self.textures.get(&key) {
             return Some(kept.clone());
         }
@@ -111,7 +184,7 @@ impl<'a> Reader<'a> {
             name: image
                 .name()
                 .or(texture.name())
-                .or(material.name())
+                .or(material.and_then(|m| m.name()))
                 .unwrap_or("texture")
                 .to_string(),
             mime: mime_type.to_string(),
@@ -119,15 +192,49 @@ impl<'a> Reader<'a> {
             wrap: [sampler.wrap_s(), sampler.wrap_t()].map(|w| w.as_gl_enum()),
             mag_filter: sampler.mag_filter().map(|f| f.as_gl_enum()),
             min_filter: sampler.min_filter().map(|f| f.as_gl_enum()),
-            alpha: match material.alpha_mode() {
+            alpha: material.map_or(Alpha::Opaque, |m| match m.alpha_mode() {
                 AlphaMode::Opaque => Alpha::Opaque,
-                AlphaMode::Mask => Alpha::Mask(material.alpha_cutoff().map_or(0.5, f64::from)),
+                AlphaMode::Mask => Alpha::Mask(m.alpha_cutoff().map_or(0.5, f64::from)),
                 AlphaMode::Blend => Alpha::Blend,
-            },
-            double_sided: material.double_sided(),
+            }),
+            double_sided: material.is_some_and(|m| m.double_sided()),
         });
         self.textures.insert(key, kept.clone());
         Some(kept)
+    }
+
+    fn maps(
+        &mut self,
+        material: &gltf::Material<'_>,
+        slots: [Slot<'_>; 4],
+        layout: Layout,
+        mapped: bool,
+    ) -> Option<Arc<Maps>> {
+        let [normal, metal_rough, occlusion, glow] = slots.map(|slot| {
+            let (texture, own, strength) = slot?;
+            if own != layout {
+                self.note("maps with their own UVs");
+                return None;
+            }
+            let kept = self.texture(&texture, None).filter(|_| mapped);
+            if kept.is_none() {
+                self.note("textures");
+            }
+            kept.map(|texture| Map { texture, strength })
+        });
+        let power = material.emissive_strength().unwrap_or(1.0);
+        let maps = Maps {
+            glow_colour: if glow.is_none() && material.emissive_texture().is_some() {
+                [0.0; 3]
+            } else {
+                material.emissive_factor().map(|c| f64::from(c * power))
+            },
+            normal,
+            metal_rough,
+            occlusion,
+            glow,
+        };
+        (!maps.is_empty()).then(|| Arc::new(maps))
     }
 
     fn part(&mut self, name: String) -> Result<u16> {
@@ -195,29 +302,22 @@ impl<'a> Reader<'a> {
             let vertex: Option<Vec<[f32; 4]>> =
                 reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
             let texture = pbr.base_color_texture();
-            let shift = texture.as_ref().and_then(|t| t.texture_transform());
-            let set = texture.as_ref().map_or(0, |t| {
-                shift
-                    .as_ref()
-                    .and_then(|s| s.tex_coord())
-                    .unwrap_or(t.tex_coord())
-            });
-            let uvs: Option<Vec<[f32; 2]>> = reader.read_tex_coords(set).map(|uv| {
-                uv.into_f32()
-                    .map(|uv| shift.as_ref().map_or(uv, |s| shifted(uv, s)))
-                    .collect()
-            });
+            let slots = slots(&material);
+            let layout = texture
+                .as_ref()
+                .map(Layout::of)
+                .or(slots.iter().flatten().map(|slot| slot.1).next())
+                .unwrap_or(Layout::plain(0));
+            let uvs: Option<Vec<[f32; 2]>> = reader
+                .read_tex_coords(layout.set)
+                .map(|uv| uv.into_f32().map(|uv| layout.place(uv)).collect());
             if uvs.as_ref().is_some_and(|uv| uv.len() < positions.len()) {
                 bail!("the UVs are shorter than the positions");
             }
             self.mapped |= uvs.is_some();
-            if material.normal_texture().is_some()
-                || material.occlusion_texture().is_some()
-                || material.emissive_texture().is_some()
-                || pbr.metallic_roughness_texture().is_some()
-            {
-                self.note("normal, roughness, occlusion and glow maps");
-            }
+            let maps = self.maps(&material, slots, layout, uvs.is_some());
+            let metal_mapped = maps.as_ref().is_some_and(|m| m.metal_rough.is_some());
+            self.mesh.maps.push(maps);
             let own = material
                 .name()
                 .map(|name| {
@@ -235,11 +335,11 @@ impl<'a> Reader<'a> {
             let (metal, rough) = (pbr.metallic_factor(), pbr.roughness_factor());
             self.surfaces.push(Surface {
                 colour: [0, 1, 2].map(|k| encoded(factor[k])),
-                metal: (metal > 0.0 && (metal, rough) != (1.0, 1.0))
+                metal: (metal_mapped || metal > 0.0 && (metal, rough) != (1.0, 1.0))
                     .then(|| (f64::from(metal), f64::from(rough))),
             });
             let kept = match (&texture, &uvs) {
-                (Some(t), Some(_)) => self.texture(&t.texture(), &material),
+                (Some(t), Some(_)) => self.texture(&t.texture(), Some(&material)),
                 _ => None,
             };
             if texture.is_some() && kept.is_none() {
@@ -397,14 +497,10 @@ impl<'a> Reader<'a> {
         } else {
             self.mesh.textures.clear();
         }
+        if self.mesh.maps.iter().all(Option::is_none) {
+            self.mesh.maps.clear();
+        }
     }
-}
-
-fn shifted(uv: [f32; 2], by: &gltf::texture::TextureTransform<'_>) -> [f32; 2] {
-    let (sin, cos) = by.rotation().sin_cos();
-    let [u, v] = [0, 1].map(|k| uv[k] * by.scale()[k]);
-    let [x, y] = by.offset();
-    [cos * u + sin * v + x, cos * v - sin * u + y]
 }
 
 fn sample(image: &image::RgbaImage, uv: [f32; 2], s: WrappingMode, t: WrappingMode) -> [u8; 4] {
@@ -458,7 +554,7 @@ pub fn read_glb(bytes: &[u8]) -> Result<Imported> {
     if reader.mesh.triangles.is_empty() {
         bail!("the GLB has no triangles held in the file");
     }
-    if reader.skeleton.uneven {
+    if reader.skeleton.flat {
         reader.note("joint scales");
     }
     let morph_of = std::mem::take(&mut reader.morph_of);

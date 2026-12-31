@@ -1,4 +1,4 @@
-use super::{Mesh, P3, add, length, scale, sub};
+use super::{Mesh, P3, add, dot, length, scale, sub};
 use anyhow::{Result, bail};
 use std::collections::HashMap;
 
@@ -11,6 +11,27 @@ pub const DEFAULT_FPS: f64 = 24.0;
 pub type Weights = Vec<Vec<(usize, f64)>>;
 pub type Pose = HashMap<usize, Quat>;
 pub type Moves = HashMap<usize, P3>;
+pub type Scales = HashMap<usize, P3>;
+pub type Linear = [[f64; 3]; 3];
+
+pub(crate) const PLAIN: Linear = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub turn: Quat,
+    pub scale: P3,
+    pub shape: Linear,
+}
+
+impl Default for Frame {
+    fn default() -> Frame {
+        Frame {
+            turn: IDENTITY_QUAT,
+            scale: [1.0; 3],
+            shape: PLAIN,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bone {
@@ -35,6 +56,13 @@ pub struct MoveKey {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct ScaleKey {
+    pub t: f64,
+    pub bone: usize,
+    pub scale: P3,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct MorphKey {
     pub t: f64,
     pub morph: usize,
@@ -47,6 +75,7 @@ pub struct Clip {
     pub fps: f64,
     pub keys: Vec<Key>,
     pub moves: Vec<MoveKey>,
+    pub scales: Vec<ScaleKey>,
     pub morphs: Vec<MorphKey>,
 }
 
@@ -56,12 +85,19 @@ impl Clip {
             .iter()
             .map(|k| k.t)
             .chain(self.moves.iter().map(|k| k.t))
+            .chain(self.scales.iter().map(|k| k.t))
             .chain(self.morphs.iter().map(|k| k.t))
             .fold(0.0, f64::max)
     }
 
     pub fn morph_keys(&self, morph: usize) -> Vec<&MorphKey> {
         let mut keys: Vec<&MorphKey> = self.morphs.iter().filter(|k| k.morph == morph).collect();
+        keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+        keys
+    }
+
+    pub fn bone_scales(&self, bone: usize) -> Vec<&ScaleKey> {
+        let mut keys: Vec<&ScaleKey> = self.scales.iter().filter(|k| k.bone == bone).collect();
         keys.sort_by(|a, b| a.t.total_cmp(&b.t));
         keys
     }
@@ -104,6 +140,8 @@ pub struct Rig {
     pub skin: Option<Weights>,
     pub pose: Pose,
     pub moved: Moves,
+    pub scaled: Scales,
+    pub frames: HashMap<usize, Frame>,
     pub clips: Vec<Clip>,
     pub dq: f64,
     pub twists: Vec<super::skin_twist::Twist>,
@@ -121,11 +159,8 @@ impl Xf {
     }
 
     pub fn then(&self, inner: &Xf) -> Xf {
-        let r = std::array::from_fn(|i| {
-            std::array::from_fn(|j| (0..3).map(|k| self.r[i][k] * inner.r[k][j]).sum())
-        });
         Xf {
-            r,
+            r: product(&self.r, &inner.r),
             t: self.apply(inner.t),
         }
     }
@@ -176,6 +211,44 @@ pub fn quat_matrix(q: Quat) -> [[f64; 3]; 3] {
             1.0 - 2.0 * (x * x + y * y),
         ],
     ]
+}
+
+pub(crate) fn product(a: &Linear, b: &Linear) -> Linear {
+    std::array::from_fn(|i| {
+        std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum())
+    })
+}
+
+pub(crate) fn transposed(m: &Linear) -> Linear {
+    std::array::from_fn(|i| std::array::from_fn(|j| m[j][i]))
+}
+
+pub(crate) fn inverse(m: &Linear) -> Linear {
+    let [a, b, c] = *m;
+    let columns = [super::cross(b, c), super::cross(c, a), super::cross(a, b)];
+    let det = dot(a, columns[0]);
+    transposed(&columns.map(|column| scale(column, 1.0 / det)))
+}
+
+impl Frame {
+    pub(crate) fn mirrored(&self, axis: usize) -> Frame {
+        let side = |i: usize| if i == axis { -1.0 } else { 1.0 };
+        let mut turn = self.turn;
+        for (k, v) in turn.iter_mut().take(3).enumerate() {
+            *v *= -side(k);
+        }
+        Frame {
+            turn,
+            scale: self.scale,
+            shape: std::array::from_fn(|i| {
+                std::array::from_fn(|j| side(i) * side(j) * self.shape[i][j])
+            }),
+        }
+    }
+
+    fn node(&self) -> Linear {
+        product(&self.shape, &quat_matrix(self.turn))
+    }
 }
 
 pub fn slerp(a: Quat, b: Quat, t: f64) -> Quat {
@@ -376,6 +449,7 @@ impl Rig {
     pub fn is_posed(&self) -> bool {
         self.pose.values().any(|q| *q != IDENTITY_QUAT)
             || self.moved.values().any(|m| *m != [0.0; 3])
+            || self.scaled.iter().any(|(b, s)| *s != self.frame(*b).scale)
             || self.morphs.iter().any(|m| m.weight != 0.0)
     }
 
@@ -383,6 +457,7 @@ impl Rig {
         let mut out = self.clone();
         out.pose = self.sample(clip, t);
         out.moved = self.sample_moves(clip, t);
+        out.scaled = self.sample_scales(clip, t);
         for (morph, weight) in out.morphs.iter_mut().zip(self.sample_morphs(clip, t)) {
             morph.weight = weight;
         }
@@ -546,6 +621,21 @@ impl Rig {
         for twist in &mut self.twists {
             twist.axis = super::apply(&spin, twist.axis);
         }
+        let stretched: Vec<usize> = self
+            .clips
+            .iter()
+            .flat_map(|c| c.scales.iter().map(|k| k.bone))
+            .chain(self.scaled.keys().copied())
+            .collect();
+        if turn != IDENTITY_QUAT {
+            for bone in stretched {
+                self.frames.entry(bone).or_default();
+            }
+        }
+        for frame in self.frames.values_mut() {
+            frame.turn = quat_mul(turn, frame.turn);
+            frame.shape = product(&product(&spin, &frame.shape), &transposed(&spin));
+        }
         self.pose.values_mut().for_each(|q| *q = turned(*q));
         self.moved.values_mut().for_each(|m| *m = linear(*m));
         for clip in &mut self.clips {
@@ -573,6 +663,52 @@ impl Rig {
         )
     }
 
+    pub fn frame(&self, bone: usize) -> Frame {
+        self.frames.get(&bone).copied().unwrap_or_default()
+    }
+
+    pub fn posed_scale(&self, bone: usize) -> P3 {
+        self.scaled
+            .get(&bone)
+            .copied()
+            .unwrap_or_else(|| self.frame(bone).scale)
+    }
+
+    fn parent_frame(&self, bone: usize) -> Frame {
+        self.bones[bone]
+            .parent
+            .map(|p| self.frame(p))
+            .unwrap_or_default()
+    }
+
+    fn local_matrix(&self, bone: usize, turn: Quat) -> Linear {
+        let turn = quat_matrix(turn);
+        if self.frames.is_empty() && self.scaled.is_empty() {
+            return turn;
+        }
+        let frame = self.frame(bone);
+        let axes = quat_matrix(frame.turn);
+        let size = self.posed_scale(bone);
+        let sized = axes.map(|row| [0, 1, 2].map(|k| row[k] * size[k]));
+        let stretch = product(&product(&sized, &transposed(&axes)), &inverse(&frame.shape));
+        product(&product(&self.parent_frame(bone).shape, &turn), &stretch)
+    }
+
+    pub fn node_rotation(&self, bone: usize, turn: Quat) -> Quat {
+        let parent = conjugate(self.parent_frame(bone).turn);
+        quat_mul(quat_mul(parent, turn), self.frame(bone).turn)
+    }
+
+    pub fn node_offset(&self, bone: usize, offset: P3) -> P3 {
+        super::apply(&inverse(&self.parent_frame(bone).node()), offset)
+    }
+
+    pub fn inverse_bind(&self, bone: usize) -> Xf {
+        let r = inverse(&self.frame(bone).node());
+        let t = super::apply(&r, self.bones[bone].head).map(|v| 0.0 - v);
+        Xf { r, t }
+    }
+
     pub fn world(&self, pose: &Pose) -> Vec<Xf> {
         let effective;
         let pose = if self.twists.is_empty() {
@@ -584,7 +720,7 @@ impl Rig {
         let mut out: Vec<Xf> = Vec::with_capacity(self.bones.len());
         for (i, b) in self.bones.iter().enumerate() {
             let local = Xf {
-                r: quat_matrix(pose.get(&i).copied().unwrap_or(IDENTITY_QUAT)),
+                r: self.local_matrix(i, pose.get(&i).copied().unwrap_or(IDENTITY_QUAT)),
                 t: self.posed_offset(i),
             };
             out.push(match b.parent {
@@ -687,25 +823,43 @@ impl Rig {
 
     pub fn sample_moves(&self, clip: usize, t: f64) -> Moves {
         let clip = &self.clips[clip];
-        let mut moved = Moves::new();
+        self.sampled(t, |bone| {
+            clip.bone_moves(bone)
+                .into_iter()
+                .map(|k| (k.t, k.offset))
+                .collect()
+        })
+    }
+
+    pub fn sample_scales(&self, clip: usize, t: f64) -> Scales {
+        let clip = &self.clips[clip];
+        self.sampled(t, |bone| {
+            clip.bone_scales(bone)
+                .into_iter()
+                .map(|k| (k.t, k.scale))
+                .collect()
+        })
+    }
+
+    fn sampled(&self, t: f64, keys_of: impl Fn(usize) -> Vec<(f64, P3)>) -> HashMap<usize, P3> {
+        let mut out = HashMap::new();
         for bone in 0..self.bones.len() {
-            let keys = clip.bone_moves(bone);
+            let keys = keys_of(bone);
             let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
                 continue;
             };
-            let m = if t <= first.t {
-                first.offset
-            } else if t >= last.t {
-                last.offset
+            let value = if t <= first.0 {
+                first.1
+            } else if t >= last.0 {
+                last.1
             } else {
-                let next = keys.iter().position(|k| k.t > t).unwrap_or(keys.len() - 1);
+                let next = keys.partition_point(|k| k.0 <= t);
                 let (a, b) = (keys[next - 1], keys[next]);
-                let f = (t - a.t) / (b.t - a.t);
-                add(a.offset, scale(sub(b.offset, a.offset), f))
+                add(a.1, scale(sub(b.1, a.1), (t - a.0) / (b.0 - a.0)))
             };
-            moved.insert(bone, m);
+            out.insert(bone, value);
         }
-        moved
+        out
     }
 
     pub fn sample_morphs(&self, clip: usize, t: f64) -> Vec<f64> {
@@ -836,7 +990,7 @@ impl Rig {
                 "clip {} at {} fps, {} key(s), {} s\n",
                 c.name,
                 n(c.fps),
-                c.keys.len() + c.moves.len() + c.morphs.len(),
+                c.keys.len() + c.moves.len() + c.scales.len() + c.morphs.len(),
                 n(c.duration())
             ));
         }

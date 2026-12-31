@@ -39,6 +39,7 @@ pub struct Mesh {
     pub layers: Vec<channels::Layer>,
     pub uvs: Vec<texture::Corners>,
     pub textures: Vec<Option<std::sync::Arc<texture::Texture>>>,
+    pub maps: Vec<Option<std::sync::Arc<texture::Maps>>>,
 }
 
 pub fn add(a: P3, b: P3) -> P3 {

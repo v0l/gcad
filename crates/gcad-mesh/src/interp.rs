@@ -445,7 +445,7 @@ impl Scene {
         self.mesh_body
             .mesh
             .clone()
-            .filter(|m| m.has_uvs() || self.mesh_body.rig.skin_fits(m))
+            .filter(|m| m.has_uvs() || !m.maps.is_empty() || self.mesh_body.rig.skin_fits(m))
     }
 
     pub fn follow(&mut self, before: Option<Arc<Mesh>>) {

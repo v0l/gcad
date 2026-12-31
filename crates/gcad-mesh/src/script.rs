@@ -69,6 +69,7 @@ pub struct Joint {
     pub parent: Option<usize>,
     pub head: [f32; 3],
     pub tail: [f32; 3],
+    pub inverse_bind: Matrix,
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +87,13 @@ pub struct MoveTrack {
 }
 
 #[derive(Clone, Debug)]
+pub struct ScaleTrack {
+    pub joint: usize,
+    pub times: Vec<f32>,
+    pub scales: Vec<[f32; 3]>,
+}
+
+#[derive(Clone, Debug)]
 pub struct WeightTrack {
     pub times: Vec<f32>,
     pub weights: Vec<Vec<f32>>,
@@ -98,6 +106,7 @@ pub struct Clip {
     pub duration: f32,
     pub tracks: Vec<Track>,
     pub moves: Vec<MoveTrack>,
+    pub scales: Vec<ScaleTrack>,
     pub weights: Option<WeightTrack>,
 }
 
@@ -180,7 +189,7 @@ fn f3(p: P3) -> [f32; 3] {
     p.map(|v| v as f32)
 }
 
-fn matrix_of(xf: &Xf, y_up: bool) -> Matrix {
+pub(crate) fn matrix_of(xf: &Xf, y_up: bool) -> Matrix {
     let (r, t) = if y_up {
         let swap = |m: [[f64; 3]; 3]| -> [[f64; 3]; 3] {
             let rows = [m[0], m[2], [-m[1][0], -m[1][1], -m[1][2]]];
@@ -334,6 +343,7 @@ impl Body {
             _ => {
                 posed.pose = Pose::new();
                 posed.moved.clear();
+                posed.scaled.clear();
             }
         }
         let pose = posed.pose.clone();
@@ -812,11 +822,13 @@ fn body_of(raw: RawBody, y_up: bool) -> Body {
         joints = rig
             .bones
             .iter()
-            .map(|b| Joint {
+            .enumerate()
+            .map(|(i, b)| Joint {
                 name: b.name.clone(),
                 parent: b.parent,
                 head: f3(to_up(b.head, y_up)),
                 tail: f3(to_up(b.tail, y_up)),
+                inverse_bind: matrix_of(&rig.inverse_bind(i), y_up),
             })
             .collect();
         let (j, w) = gltf::float_weights(rig, mesh.positions.len());
@@ -842,7 +854,8 @@ fn body_of(raw: RawBody, y_up: bool) -> Body {
                             rotations: keys
                                 .iter()
                                 .map(|k| {
-                                    let q = if y_up { gltf::quat_y_up(k.1) } else { k.1 };
+                                    let q = rig.node_rotation(bone, k.1);
+                                    let q = if y_up { gltf::quat_y_up(q) } else { q };
                                     let n = q.iter().map(|v| v * v).sum::<f64>().sqrt();
                                     let n = if n > 0.0 { n } else { 1.0 };
                                     q.map(|v| (v / n) as f32)
@@ -863,8 +876,25 @@ fn body_of(raw: RawBody, y_up: bool) -> Body {
                             times: keys.iter().map(|k| k.t as f32).collect(),
                             offsets: keys
                                 .iter()
-                                .map(|k| f3(to_up(crate::mesh::add(rest, k.offset), y_up)))
+                                .map(|k| {
+                                    let at = crate::mesh::add(rest, k.offset);
+                                    f3(to_up(rig.node_offset(bone, at), y_up))
+                                })
                                 .collect(),
+                        })
+                    })
+                    .collect(),
+                scales: (0..rig.bones.len())
+                    .filter_map(|bone| {
+                        let keys = clip.bone_scales(bone);
+                        if keys.is_empty() {
+                            return None;
+                        }
+                        let turned = |s| if y_up { gltf::sizes_turned(s) } else { s };
+                        Some(ScaleTrack {
+                            joint: bone,
+                            times: keys.iter().map(|k| k.t as f32).collect(),
+                            scales: keys.iter().map(|k| f3(turned(k.scale))).collect(),
                         })
                     })
                     .collect(),

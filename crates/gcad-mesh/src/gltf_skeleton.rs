@@ -1,9 +1,11 @@
-use crate::gltf::z_up;
+use crate::gltf::{sizes_turned, z_up};
 use crate::mesh::rig::{
-    Bone, Clip, DEFAULT_FPS, IDENTITY_QUAT, Key, MorphKey, MoveKey, Quat, Rig, quat_mul,
+    Bone, Clip, DEFAULT_FPS, Frame, IDENTITY_QUAT, Key, Linear, MorphKey, MoveKey, PLAIN, Quat,
+    Rig, ScaleKey, conjugate, inverse as unmixed, product as mixed, quat_matrix, quat_mul,
+    transposed,
 };
-use crate::mesh::skin_dq::quat_of;
-use crate::mesh::{P3, add, cross, dot, length, normalized, scale, sub};
+use crate::mesh::skin_dq::turn_of;
+use crate::mesh::{P3, add, cross, dot, length, scale, sub};
 use anyhow::{Result, bail};
 use gltf::animation::Interpolation;
 use gltf::animation::util::ReadOutputs;
@@ -20,7 +22,7 @@ pub(crate) const IDENTITY: Mat = [
 ];
 
 const STILL: f64 = 1.0e-5;
-const RIGID: f64 = 1.0e-3;
+const SLANTED: f64 = 1.0e-4;
 const STEP_SHARE: f64 = 1.0e-3;
 
 pub(crate) fn columns(m: [[f32; 4]; 4]) -> Mat {
@@ -73,17 +75,16 @@ fn inverse(m: &Mat) -> Option<Mat> {
     Some(out)
 }
 
-fn rotation_of(m: &Mat) -> Quat {
-    let sign = if mirrors(m) { -1.0 } else { 1.0 };
-    let [a, b, _] = axes(m).map(|v| scale(v, sign));
-    let x = normalized(a);
-    let y = normalized(sub(b, scale(x, dot(x, b))));
-    let z = cross(x, y);
-    quat_of(&std::array::from_fn(|r| [x[r], y[r], z[r]]))
+fn linear_of(m: &Mat) -> Linear {
+    transposed(&axes(m))
 }
 
-fn uneven(m: &Mat) -> f64 {
-    let v = axes(m);
+fn volume(m: &Linear) -> f64 {
+    dot(m[0], cross(m[1], m[2]))
+}
+
+fn uneven(m: &Linear) -> f64 {
+    let v = transposed(m);
     let size = v.iter().map(|v| length(*v)).fold(0.0, f64::max).max(1.0e-300);
     let mut worst: f64 = 0.0;
     for i in 0..3 {
@@ -97,6 +98,21 @@ fn uneven(m: &Mat) -> f64 {
 
 fn turn_size(q: Quat) -> f64 {
     length([q[0], q[1], q[2]])
+}
+
+fn quat_z_up(q: Quat) -> Quat {
+    let v = z_up([q[0], q[1], q[2]]);
+    [v[0], v[1], v[2], q[3]]
+}
+
+fn linear_z_up(m: &Linear) -> Linear {
+    let swapped = |m: Linear| [m[0], scale(m[2], -1.0), m[1]];
+    transposed(&swapped(transposed(&swapped(*m))))
+}
+
+fn lopsided(s: P3) -> bool {
+    let size = s.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    s.iter().any(|v| (v - s[0]).abs() > size * STILL)
 }
 
 pub(crate) fn unique(name: &str, taken: impl Fn(&str) -> bool) -> String {
@@ -116,11 +132,20 @@ pub(crate) struct Tree {
     pub drawn: Vec<usize>,
     order: Vec<usize>,
     parents: HashMap<usize, usize>,
+    sized: HashSet<usize>,
 }
 
 impl Tree {
     pub fn of(file: &gltf::Document, scene: &gltf::Scene<'_>) -> Tree {
-        let mut tree = Tree::default();
+        let mut tree = Tree {
+            sized: file
+                .animations()
+                .flat_map(|a| a.channels().map(|c| c.target()).collect::<Vec<_>>())
+                .filter(|t| t.property() == gltf::animation::Property::Scale)
+                .map(|t| t.node().index())
+                .collect(),
+            ..Default::default()
+        };
         for node in scene.nodes() {
             tree.walk(node, None);
         }
@@ -144,7 +169,18 @@ impl Tree {
             return;
         }
         let above = parent.map_or(IDENTITY, |p| self.worlds[&p]);
-        let world = product(&above, &columns(node.transform().matrix()));
+        let mut own = columns(node.transform().matrix());
+        if self.sized.contains(&index) {
+            let (at, turn, size) = node.transform().decomposed();
+            let size = size.map(|s| if s == 0.0 { 1.0 } else { s });
+            let whole = gltf::scene::Transform::Decomposed {
+                translation: at,
+                rotation: turn,
+                scale: size,
+            };
+            own = columns(whole.matrix());
+        }
+        let world = product(&above, &own);
         self.worlds.insert(index, world);
         self.order.push(index);
         if let Some(parent) = parent {
@@ -168,7 +204,14 @@ struct Joint {
     before: Quat,
     after: Quat,
     head: P3,
-    scale: P3,
+    shape: Linear,
+    ratio: f64,
+}
+
+struct Above {
+    parent: Option<usize>,
+    into: Mat,
+    slant: Linear,
 }
 
 #[derive(Default)]
@@ -179,7 +222,7 @@ pub(crate) struct Skeleton {
     binds: HashMap<usize, Mat>,
     placements: HashMap<usize, Mat>,
     still: Option<usize>,
-    pub uneven: bool,
+    pub flat: bool,
 }
 
 pub(crate) struct Placed {
@@ -231,7 +274,7 @@ impl Skeleton {
             .collect();
         for &n in &tree.order {
             if joints.contains(&n) || animated.contains(&n) {
-                out.add(&nodes[n], tree);
+                out.add(n, &nodes, tree);
             }
         }
         let morphs = drawn()
@@ -284,10 +327,7 @@ impl Skeleton {
         self.placements.insert(skin.index(), into);
     }
 
-    fn add(&mut self, node: &gltf::Node<'_>, tree: &Tree) {
-        let index = node.index();
-        let world = tree.worlds[&index];
-        let bind = *self.binds.entry(index).or_insert(world);
+    fn above(&self, index: usize, tree: &Tree) -> Above {
         let parent = tree.above(index).find(|n| self.bone_of.contains_key(n));
         let above = tree
             .above(index)
@@ -300,26 +340,72 @@ impl Skeleton {
                 }),
             _ => above,
         };
-        let (_, rest, size) = node.transform().decomposed();
-        let size = size.map(f64::from);
-        let mut sized = inverse(&bind).unwrap_or(IDENTITY);
-        for column in &mut sized {
-            for k in 0..3 {
-                column[k] *= size[k];
-            }
+        let shape = parent.map_or(PLAIN, |p| self.joints[self.bone_of[&p]].shape);
+        Above {
+            parent,
+            into,
+            slant: mixed(&unmixed(&shape), &linear_of(&into)),
         }
-        let turn = crate::mesh::rig::quat_matrix(rest.map(f64::from));
-        let mut local = IDENTITY;
-        for c in 0..3 {
-            for r in 0..3 {
-                local[c][r] = turn[r][c];
-            }
+    }
+
+    fn add(&mut self, index: usize, nodes: &[gltf::Node<'_>], tree: &Tree) {
+        if self.bone_of.contains_key(&index) {
+            return;
         }
-        let whole = product(&into, &product(&local, &sized));
-        self.uneven |= uneven(&whole) > RIGID
-            || uneven(&into) > RIGID
-            || (determinant(&whole) - 1.0).abs() > RIGID;
-        let head = origin(&bind);
+        let mut above = self.above(index, tree);
+        if uneven(&above.slant) > SLANTED {
+            let between: Vec<usize> = tree
+                .above(index)
+                .take_while(|n| !self.bone_of.contains_key(n))
+                .collect();
+            for &n in between.iter().rev() {
+                self.add(n, nodes, tree);
+            }
+            above = self.above(index, tree);
+        }
+        let Above {
+            parent,
+            into,
+            slant,
+        } = above;
+        let node = &nodes[index];
+        let bind = *self.binds.entry(index).or_insert(tree.worlds[&index]);
+        let (_, _, size) = node.transform().decomposed();
+        let sign = size.map(|s| if s < 0.0 { -1.0 } else { 1.0 });
+        let bound = linear_of(&bind);
+        let growth = volume(&bound).cbrt();
+        let usable = volume(&bound).is_normal();
+        self.flat |= !usable;
+        let mut joint = Joint {
+            node: index,
+            before: turn_of(&slant),
+            after: IDENTITY_QUAT,
+            into,
+            head: origin(&bind),
+            shape: PLAIN,
+            ratio: volume(&slant).cbrt(),
+        };
+        let mut frame = Frame::default();
+        if usable {
+            let shape = parent.map_or(PLAIN, |p| self.joints[self.bone_of[&p]].shape);
+            let local = mixed(&unmixed(&shape), &bound);
+            let turn = turn_of(&local.map(|row| [0, 1, 2].map(|k| row[k] * sign[k])));
+            let back = transposed(&quat_matrix(turn));
+            let sized = mixed(&back, &local);
+            let own = mixed(&bound, &back).map(|row| scale(row, 1.0 / growth));
+            if (0..3).any(|k| length(sub(own[k], PLAIN[k])) > STILL) {
+                joint.shape = own;
+            }
+            joint.after = conjugate(turn);
+            joint.ratio /= growth;
+            frame = Frame {
+                turn: quat_z_up(turn),
+                scale: sizes_turned([0, 1, 2].map(|k| sized[k][k] / growth)),
+                shape: linear_z_up(&joint.shape),
+            };
+        }
+        let head = joint.head;
+        self.rig.frames.insert(self.rig.bones.len(), frame);
         let name = node.name().unwrap_or("joint");
         let name = unique(name, |n| self.rig.bone_index(n).is_some());
         self.bone_of.insert(index, self.rig.bones.len());
@@ -329,14 +415,7 @@ impl Skeleton {
             head: z_up(head),
             tail: z_up(head),
         });
-        self.joints.push(Joint {
-            node: index,
-            before: rotation_of(&into),
-            after: rotation_of(&sized),
-            into,
-            head,
-            scale: size,
-        });
+        self.joints.push(joint);
     }
 
     fn tails(&mut self, tree: &Tree) {
@@ -380,8 +459,13 @@ impl Skeleton {
     fn pose(&mut self, nodes: &[gltf::Node<'_>]) {
         let near = self.reach() * STILL;
         for (bone, joint) in self.joints.iter().enumerate() {
-            let (at, turn, _) = nodes[joint.node].transform().decomposed();
+            let (at, turn, size) = nodes[joint.node].transform().decomposed();
             let turn = joint.turn(turn.map(f64::from));
+            let size = joint.size(size.map(f64::from));
+            let bound = self.rig.frame(bone).scale;
+            if length(sub(size, bound)) > length(bound) * STILL {
+                self.rig.scaled.insert(bone, size);
+            }
             let offset = joint.offset(at.map(f64::from));
             if turn_size(turn) > STILL {
                 self.rig.pose.insert(bone, turn);
@@ -454,6 +538,7 @@ impl Skeleton {
                 fps,
                 keys: Vec::new(),
                 moves: Vec::new(),
+                scales: Vec::new(),
                 morphs: Vec::new(),
             };
             for (channel, times) in channels.iter().zip(&inputs) {
@@ -484,12 +569,21 @@ impl Skeleton {
                     }
                     (ReadOutputs::Scales(sizes), Some(bone)) => {
                         let values = sizes.map(|p| p.map(f64::from)).collect();
-                        let rest = self.joints[bone].scale;
-                        let still = keyed(times, values, way, fps)?
-                            .iter()
-                            .all(|(_, s)| length(sub(*s, rest)) <= length(rest) * RIGID);
-                        if !still {
-                            unread.push("scale keys");
+                        let joint = &self.joints[bone];
+                        let rest = self.rig.posed_scale(bone);
+                        let keys: Vec<ScaleKey> = keyed(times, values, way, fps)?
+                            .into_iter()
+                            .map(|(t, s)| ScaleKey {
+                                t,
+                                bone,
+                                scale: joint.size(s),
+                            })
+                            .collect();
+                        let still = |k: &ScaleKey| {
+                            length(sub(k.scale, rest)) <= length(rest) * STILL
+                        };
+                        if !keys.iter().all(still) {
+                            clip.scales.extend(keys);
                         }
                     }
                     (ReadOutputs::MorphTargetWeights(weights), _) => {
@@ -524,15 +618,47 @@ impl Skeleton {
                     });
                 }
             }
+            for (&bone, &scale) in &self.rig.scaled {
+                if !clip.scales.iter().any(|k| k.bone == bone) {
+                    clip.scales.push(ScaleKey {
+                        t: 0.0,
+                        bone,
+                        scale,
+                    });
+                }
+            }
+            clip.scales
+                .sort_by(|a, b| (a.bone, a.t).partial_cmp(&(b.bone, b.t)).expect("finite"));
             clip.keys
                 .sort_by(|a, b| (a.bone, a.t).partial_cmp(&(b.bone, b.t)).expect("finite"));
             clip.moves
                 .sort_by(|a, b| (a.bone, a.t).partial_cmp(&(b.bone, b.t)).expect("finite"));
-            if !clip.keys.is_empty() || !clip.moves.is_empty() || !clip.morphs.is_empty() {
+            if !clip.keys.is_empty()
+                || !clip.moves.is_empty()
+                || !clip.scales.is_empty()
+                || !clip.morphs.is_empty()
+            {
                 self.rig.clips.push(clip);
             }
         }
+        self.keep_uneven_frames();
         Ok(unread)
+    }
+
+    fn keep_uneven_frames(&mut self) {
+        let mut kept: HashSet<usize> = HashSet::new();
+        for (&bone, frame) in &self.rig.frames {
+            if frame.shape != PLAIN || lopsided(frame.scale) || lopsided(self.rig.posed_scale(bone))
+            {
+                kept.insert(bone);
+            }
+        }
+        for key in self.rig.clips.iter().flat_map(|c| &c.scales) {
+            if lopsided(key.scale) {
+                kept.insert(key.bone);
+            }
+        }
+        self.rig.frames.retain(|bone, _| kept.contains(bone));
     }
 }
 
@@ -543,8 +669,11 @@ impl Joint {
         if n < 1.0e-12 {
             return IDENTITY_QUAT;
         }
-        let v = z_up([q[0], q[1], q[2]]);
-        [v[0], v[1], v[2], q[3]].map(|v| v / n)
+        quat_z_up(q).map(|v| v / n)
+    }
+
+    fn size(&self, s: P3) -> P3 {
+        scale(sizes_turned(s), self.ratio)
     }
 
     fn offset(&self, at: P3) -> P3 {

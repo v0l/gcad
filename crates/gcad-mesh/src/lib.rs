@@ -21,7 +21,7 @@ pub mod solid_ops;
 
 pub use script::{
     Body, Clip, Error, Joint, Matrix, Model, MorphTarget, MoveTrack, NormalMap, Options, Part,
-    RawBody, Track, WeightTrack, build, build_with,
+    RawBody, ScaleTrack, Track, WeightTrack, build, build_with,
 };
 
 pub fn to_glb(source: &str) -> Result<Vec<u8>, Error> {
