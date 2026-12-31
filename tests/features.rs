@@ -196,6 +196,59 @@ fn cut_keeps_its_radius_beside_a_thin_edge_of_the_solid() {
 }
 
 #[test]
+fn flat_side_is_tangent_to_a_round_wall() {
+    let quarter = PI * 100.0;
+    let disc = quarter * 4.0 * 10.0;
+    let mut failures = Vec::new();
+    for (base, height) in [
+        (-10.0, 20.0),
+        (0.0, 20.0),
+        (0.0, 10.0),
+        (0.0, 7.0),
+        (3.0, 7.0),
+    ] {
+        let rise = f64::min(base + height, 10.0) - f64::max(base, 0.0);
+        for turn in [0.0, 90.0, 180.0, 270.0] {
+            let shared = quarter * rise;
+            let (sin, cos) = f64::to_radians(turn).sin_cos();
+            let middle = base + height / 2.0;
+            let centre = (-10.0 * cos + middle * sin, middle * cos + 10.0 * sin);
+            let size = if sin.abs() > 0.5 {
+                (height, 20.0)
+            } else {
+                (20.0, height)
+            };
+            for (op, expected) in [
+                ("extrude 50", disc + 20.0 * height * 50.0 - shared),
+                ("extrude 50 mode=cut", disc - shared),
+                ("extrude 50 mode=intersect", shared),
+            ] {
+                let source = format!(
+                    "circle d=40\na: extrude 10\nplane XZ rz={turn}\nrect {} {} at={:.9},{:.9}\nb: {op}",
+                    size.0, size.1, centre.0, centre.1,
+                );
+                let lines = gcad::parse::parse_program(&source).expect("parses");
+                let result = gcad::model::run(&lines);
+                if let Some((_, Err(error))) = result.steps.last() {
+                    failures.push(format!("{source:?}: {error:#}"));
+                    continue;
+                }
+                let found = volume(&result.model);
+                if (found - expected).abs() > expected * 1.0e-3 {
+                    failures.push(format!("{source:?}: {found} not {expected}"));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failed\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
 fn cut_beside_a_taller_block() {
     assert_volume(
         &build(

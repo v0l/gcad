@@ -145,20 +145,20 @@ opt-level = 2
 
 [patch.crates-io]
 egui_bench = { git = "https://github.com/v0l/egui_bench", rev = "63a1a32b72e46fd86d4da6d5ce746b72b4487d84" }
-monstertruck = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-core = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-traits = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-derive = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-geometry = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-topology = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-mesh = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-meshing = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-modeling = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-solid = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-fillet = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-healing = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-assembly = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
-monstertruck-io = { git = "https://github.com/v0l/monstertruck", rev = "827a18ecaa85c6f23aed4ed9c4c71cb346a81ac9" }
+monstertruck = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-core = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-traits = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-derive = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-geometry = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-topology = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-mesh = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-meshing = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-modeling = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-solid = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-fillet = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-healing = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-assembly = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
+monstertruck-io = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
