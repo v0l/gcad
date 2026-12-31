@@ -12,10 +12,13 @@ anyhow.workspace = true
 serde_json = "1.0.151"
 rayon = { version = "1.12", optional = true }
 miniz_oxide = "0.8"
+gltf = { version = "1.4.1", default-features = false, features = ["names", "utils"], optional = true }
+image = { workspace = true, optional = true }
 
 [features]
 default = []
 parallel = ["dep:rayon"]
+glb-read = ["dep:gltf", "dep:image"]
 
 [lib]
 crate-type = ["rlib", "cdylib", "staticlib"]

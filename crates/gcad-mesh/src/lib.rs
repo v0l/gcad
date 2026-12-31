@@ -6,6 +6,8 @@ pub mod ffi;
 pub mod fur_ops;
 pub mod glb;
 pub mod gltf;
+#[cfg(feature = "glb-read")]
+pub mod gltf_read;
 pub mod interp;
 pub mod mesh;
 pub mod ops;

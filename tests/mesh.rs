@@ -201,6 +201,126 @@ fn mesh_import_obj() {
     assert_eq!(mesh_of(&model).parts, vec!["tet".to_string()]);
 }
 
+fn colours_of(model: &Model) -> Vec<[f64; 3]> {
+    model.mesh_tints().last().expect("a mesh body").2.clone()
+}
+
+#[test]
+fn mesh_import_glb_round_trips_parts_and_colours() {
+    let source = model_of_two_parts();
+    let path = scratch("two.glb");
+    std::fs::write(&path, gcad::export::glb_of(&source).expect("exports")).expect("writes");
+    for line in [format!("import {path} mesh"), format!("import {path}")] {
+        let back = build(&line);
+        let (a, b) = (mesh_of(&source), mesh_of(&back));
+        assert_eq!(b.triangles.len(), a.triangles.len());
+        assert_eq!(b.parts, a.parts);
+        assert_eq!(b.open_edges(), a.open_edges());
+        let (lo, hi) = extent(&source);
+        let (got_lo, got_hi) = extent(&back);
+        for k in 0..3 {
+            assert!((got_lo[k] - lo[k]).abs() < 1.0e-4 && (got_hi[k] - hi[k]).abs() < 1.0e-4);
+        }
+        near(mesh_volume(&back), mesh_volume(&source), 1.0e-5);
+        for (got, want) in colours_of(&back).iter().zip(colours_of(&source)) {
+            assert!(
+                (0..3).all(|k| (got[k] - want[k]).abs() < 1.0e-5),
+                "{got:?} {want:?}"
+            );
+        }
+    }
+}
+
+fn model_of_two_parts() -> Model {
+    build(
+        "body: blob 0,0,0 r=4\nhead: blob 0,0,6 r=2 blend=1\nremesh 0.3\ncolor #c85a1a\ncolor #204080 part=head",
+    )
+}
+
+fn textured_glb() -> Vec<u8> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_fn(2, 1, |x, _| {
+        image::Rgba(if x == 0 {
+            [255, 0, 0, 255]
+        } else {
+            [0, 0, 255, 255]
+        })
+    })
+    .write_to(&mut png, image::ImageFormat::Png)
+    .expect("png");
+    let mut bin = Vec::new();
+    let positions: [f32; 9] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    let uvs: [f32; 6] = [0.25, 0.5, 0.75, 0.5, 0.25, 0.5];
+    bin.extend(positions.iter().flat_map(|v| v.to_le_bytes()));
+    bin.extend(uvs.iter().flat_map(|v| v.to_le_bytes()));
+    bin.extend(png.get_ref());
+    while !bin.len().is_multiple_of(4) {
+        bin.push(0);
+    }
+    let doc = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "root", "translation": [0, 5, 0], "scale": [2, 2, 2], "mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+        "materials": [{"name": "paint", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        "textures": [{"source": 0}],
+        "images": [{"bufferView": 2, "mimeType": "image/png"}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+            {"buffer": 0, "byteOffset": 36, "byteLength": 24},
+            {"buffer": 0, "byteOffset": 60, "byteLength": png.get_ref().len()}
+        ],
+        "buffers": [{"byteLength": bin.len()}]
+    });
+    let mut json = serde_json::to_vec(&doc).expect("json");
+    while !json.len().is_multiple_of(4) {
+        json.push(b' ');
+    }
+    let mut out = b"glTF".to_vec();
+    for word in [2, (28 + json.len() + bin.len()) as u32, json.len() as u32] {
+        out.extend(word.to_le_bytes());
+    }
+    out.extend(b"JSON");
+    out.extend(&json);
+    out.extend((bin.len() as u32).to_le_bytes());
+    out.extend(b"BIN\0");
+    out.extend(&bin);
+    out
+}
+
+#[test]
+fn mesh_import_glb_reads_node_transforms_and_textures() {
+    let path = scratch("textured.glb");
+    std::fs::write(&path, textured_glb()).expect("writes");
+    let model = build(&format!("import {path} mesh"));
+    let mesh = mesh_of(&model);
+    assert_eq!(mesh.parts, vec!["paint".to_string()]);
+    assert_eq!(extent(&model), ([0.0, 0.0, 5.0], [2.0, 0.0, 7.0]));
+    assert_eq!(
+        mesh.vertex_colours,
+        vec![[255, 0, 0], [0, 0, 255], [255, 0, 0]]
+    );
+}
+
+#[test]
+fn import_of_an_unknown_extension_says_what_is_read() {
+    let path = scratch("model.fbx");
+    std::fs::write(&path, [0u8, 159, 146, 150]).expect("writes");
+    for line in [format!("import {path}"), format!("import {path} mesh")] {
+        let message = failure(&line);
+        assert!(
+            message.contains(".glb") && message.contains(".fbx"),
+            "{message}"
+        );
+        assert!(message.len() < 300, "{message}");
+    }
+}
+
 #[test]
 fn mesh_export_obj_keeps_parts() {
     let model = build("body: blob 0,0,0 r=4\nhead: blob 0,0,6 r=2 blend=1\nremesh 0.3");
@@ -683,14 +803,22 @@ fn glb_json_of(source: &str) -> serde_json::Value {
 
 #[test]
 fn metal_part_glb_material_carries_the_factors() {
-    let json = glb_json_of(&format!("{SPHERE}color #c0c0c0 part=ball metal=1 rough=0.3"));
+    let json = glb_json_of(&format!(
+        "{SPHERE}color #c0c0c0 part=ball metal=1 rough=0.3"
+    ));
     let pbr = &json["materials"][0]["pbrMetallicRoughness"];
     assert_eq!(pbr["metallicFactor"].as_f64(), Some(1.0));
-    assert!((pbr["roughnessFactor"].as_f64().unwrap() - 0.3).abs() < 1e-6, "{pbr}");
+    assert!(
+        (pbr["roughnessFactor"].as_f64().unwrap() - 0.3).abs() < 1e-6,
+        "{pbr}"
+    );
     let plain = glb_json_of(&format!("{SPHERE}color #c0c0c0 part=ball gloss=0.5"));
     let pbr = &plain["materials"][0]["pbrMetallicRoughness"];
     assert_eq!(pbr["metallicFactor"].as_f64(), Some(0.0));
-    assert!((pbr["roughnessFactor"].as_f64().unwrap() - 0.6).abs() < 1e-6, "{pbr}");
+    assert!(
+        (pbr["roughnessFactor"].as_f64().unwrap() - 0.6).abs() < 1e-6,
+        "{pbr}"
+    );
 }
 
 #[test]
@@ -709,9 +837,16 @@ fn a_metal_sphere_renders_differently_from_a_glossy_one() {
         gcad::render::render_with_meshes(&[], &model.mesh_shading(), &path).expect("renders");
         image::open(&path).expect("png").to_rgb8()
     };
-    let metal = draw("color #c0c0c0 part=ball metal=1 rough=0.3", "metal-ball.png");
+    let metal = draw(
+        "color #c0c0c0 part=ball metal=1 rough=0.3",
+        "metal-ball.png",
+    );
     let glossy = draw("color #c0c0c0 part=ball gloss=0.8", "gloss-ball.png");
-    let differing = metal.pixels().zip(glossy.pixels()).filter(|(a, b)| a != b).count();
+    let differing = metal
+        .pixels()
+        .zip(glossy.pixels())
+        .filter(|(a, b)| a != b)
+        .count();
     assert!(differing > 20_000, "only {differing} pixels differ");
 }
 
@@ -728,7 +863,9 @@ fn worst_aspect(mesh: &gcad::mesh::Mesh, near_point: [f64; 3], radius: f64) -> f
         if length(sub(centre, near_point)) > radius {
             continue;
         }
-        let longest = length(sub(a, b)).max(length(sub(b, c))).max(length(sub(c, a)));
+        let longest = length(sub(a, b))
+            .max(length(sub(b, c)))
+            .max(length(sub(c, a)));
         let area = 0.5 * length(cross(sub(b, a), sub(c, a)));
         let aspect = longest * longest / (area * 3.0_f64.sqrt() / 2.0 * 2.0).max(1.0e-12);
         worst = worst.max(aspect);
@@ -738,7 +875,8 @@ fn worst_aspect(mesh: &gcad::mesh::Mesh, near_point: [f64; 3], radius: f64) -> f
 
 #[test]
 fn part_pinch_does_not_tear_the_blend_seam() {
-    let base = "body_a: blob 0,0,0 r=8,5,7\narm: blob 9,0,3 r=4,4.4,2.6 ry=26 blend=0.6\nremesh 0.22";
+    let base =
+        "body_a: blob 0,0,0 r=8,5,7\narm: blob 9,0,3 r=4,4.4,2.6 ry=26 blend=0.6\nremesh 0.22";
     let model = build(&format!(
         "{base}\nplate: select body_a falloff=1\npinch 0.15 toward=0,-8,0"
     ));

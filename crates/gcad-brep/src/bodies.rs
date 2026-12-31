@@ -774,15 +774,20 @@ impl Model {
             }
             None => {}
         }
-        if path
+        let ext = path
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("ifc"))
-        {
-            return self.import_ifc(line, &path);
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        match ext.as_str() {
+            "ifc" => return self.import_ifc(line, &path),
+            "glb" | "obj" => return self.import_mesh(line, &path),
+            "step" | "stp" | "stl" => {}
+            other => bail!(
+                "`import` reads .step, .stp, .stl and .ifc solids, .glb and .obj meshes and {} clouds, not `.{other}`",
+                gcad_cloud::EXTENSIONS
+            ),
         }
-        let stl = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("stl"));
+        let stl = ext == "stl";
         let wanted = args.values.get("solid").copied();
         let number = args.optional_number("solid", &self.scope);
         let index = match number {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 const FILE_KINDS: &[&str] = &[
     "gcad", "gasm", "gsim", "step", "stp", "svg", "dxf", "stl", "ttf", "otf", "toml", "xml",
-    "fcmat",
+    "fcmat", "glb", "obj",
 ];
 const READ_INTO: &[&str] = &["gcad", "gasm", "gsim"];
 
