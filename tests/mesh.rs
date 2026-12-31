@@ -371,6 +371,31 @@ fn an_imported_rig_follows_decimate_finish_and_move() {
     }
 }
 
+const BENT_ARM: &str = "upper: limb 0,0,0 0,0,20 r=3\nlower: limb 0,0,20 0,0,40 r=3\nremesh 0.8\nbone b_up head=0,0,0 tail=0,0,20\nbone b_low parent=b_up tail=0,0,40\nskin auto\nclip bend fps=30\nkey t=0 bone=b_low rotate=0 axis=x\nkey t=1 bone=b_low rotate=80 axis=x\n";
+
+#[test]
+fn decimating_a_skinned_arm_keeps_its_bent_volume() {
+    let full = at_the_end(&build(BENT_ARM));
+    let half = full.triangles.len() / 2;
+    let mut budgeted = build(BENT_ARM);
+    budgeted.scene.budget(Some(half), None);
+    let cases = [
+        ("decimate", at_the_end(&build(&format!("{BENT_ARM}select all\ndecimate 50%")))),
+        ("finish", at_the_end(&build(&format!("{BENT_ARM}finish decimate=50%")))),
+        ("budget", at_the_end(&budgeted)),
+    ];
+    for (name, got) in cases {
+        assert!(got.triangles.len() <= half + 1, "{name}");
+        let lost = (got.volume() / full.volume() - 1.0).abs();
+        assert!(
+            lost < 0.005,
+            "{name}: bent volume {} was {}",
+            got.volume(),
+            full.volume()
+        );
+    }
+}
+
 #[test]
 fn mesh_import_glb_keeps_uvs_and_the_texture_through_export() {
     let path = scratch("textured-round.glb");

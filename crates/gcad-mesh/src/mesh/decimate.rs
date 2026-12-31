@@ -1,4 +1,5 @@
 use super::quadric::{Quadric, error, optimum, plane_quadric, plus};
+use super::skin_cost::{BendCost, Bends};
 use super::{Mesh, P3, Selection, add, cross, dot, length, normalized, scale, sub};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -11,6 +12,7 @@ pub struct Keep {
     pub crease_cos: Option<f64>,
     pub colours: Option<Vec<u32>>,
     pub charts: Option<Vec<u32>>,
+    pub bends: Option<Bends>,
 }
 
 impl Default for Keep {
@@ -20,6 +22,7 @@ impl Default for Keep {
             crease_cos: None,
             colours: None,
             charts: None,
+            bends: None,
         }
     }
 }
@@ -189,6 +192,17 @@ impl Mesh {
             return 0;
         }
         let n = self.positions.len();
+        let mut bend_cost = keep
+            .bends
+            .as_ref()
+            .map(|bends| BendCost::new(self, bends, importance_of));
+        let place = |bend_cost: &Option<BendCost>, q: &Quadric, positions: &[P3], a: u32, b: u32| {
+            let best = optimum(q, positions[a as usize], positions[b as usize]);
+            match bend_cost {
+                Some(cost) => cost.place(q, positions, a, b, best),
+                None => (best, error(q, best).max(0.0)),
+            }
+        };
         let mut quadric = vec![[0.0; 10]; n];
         for &t in &self.triangles {
             let [a, b, c] = self.corners(t);
@@ -228,14 +242,14 @@ impl Mesh {
         let free = |i: u32| selection.weights[i as usize] > 0.0;
         let mut heap: BinaryHeap<Candidate> = BinaryHeap::new();
         let push = |heap: &mut BinaryHeap<_>,
+                    bend_cost: &Option<BendCost>,
                     quadric: &[Quadric],
                     positions: &[P3],
                     stamp: &[u32],
                     a: u32,
                     b: u32| {
             let q = plus(&quadric[a as usize], &quadric[b as usize]);
-            let p = optimum(&q, positions[a as usize], positions[b as usize]);
-            let cost = error(&q, p).max(0.0);
+            let (_, cost) = place(bend_cost, &q, positions, a, b);
             heap.push(Reverse((
                 cost.to_bits(),
                 a,
@@ -251,6 +265,7 @@ impl Mesh {
                 if free(a) && free(b) && seen.insert((a.min(b), a.max(b))) {
                     push(
                         &mut heap,
+                        &bend_cost,
                         &quadric,
                         &self.positions,
                         &stamp,
@@ -295,7 +310,7 @@ impl Mesh {
             if self.labels[a as usize] != self.labels[b as usize] {
                 continue;
             }
-            let p = optimum(&q, self.positions[a as usize], self.positions[b as usize]);
+            let (p, _) = place(&bend_cost, &q, &self.positions, a, b);
             let flips = [a, b].iter().any(|&v| {
                 around[v as usize].iter().any(|&f| {
                     let t = self.triangles[f as usize];
@@ -338,6 +353,9 @@ impl Mesh {
             }
             around[b as usize].clear();
             gone[b as usize] = true;
+            if let Some(cost) = &mut bend_cost {
+                cost.merge(&self.positions, a, b, p);
+            }
             self.moved_to(a as usize, p);
             quadric[a as usize] = q;
             stamp[a as usize] += 1;
@@ -346,6 +364,7 @@ impl Mesh {
                 if free(a) && free(v) {
                     push(
                         &mut heap,
+                        &bend_cost,
                         &quadric,
                         &self.positions,
                         &stamp,
