@@ -676,7 +676,7 @@ impl crate::Model {
         let scale = ifc.millimetres();
         let prefix = crate::label_of(line);
         let mut made = 0;
-        let mut skipped = 0;
+        let mut skipped = Vec::new();
         for (id, element) in ifc.elements() {
             if element.class == "IFCOPENINGELEMENT" {
                 continue;
@@ -720,17 +720,21 @@ impl crate::Model {
                         self.bodies.push((label, solid));
                         made += 1;
                     }
-                    Err(_) => skipped += 1,
+                    Err(e) => skipped.push(format!("{label} ({}: {e})", element.class)),
                 }
             }
         }
         if made == 0 {
             bail!("{} holds no geometry gcad can read as a solid", path.display());
         }
-        let skipped = if skipped > 0 {
-            format!(", {skipped} bodies are not closed and were left out")
-        } else {
+        let skipped = if skipped.is_empty() {
             String::new()
+        } else {
+            format!(
+                ", {} bodies are not closed and were left out: {}",
+                skipped.len(),
+                skipped.join(", ")
+            )
         };
         Ok(format!("imported {made} bodies from {}{skipped}", path.display()))
     }
