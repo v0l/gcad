@@ -74,6 +74,7 @@ OCP: `GCAD_OCP_PYTHON=~/git/cadkit/.venv/bin/python cargo test --release -- --ig
 | symmetric extrude | supported | `extrude 10 both` | `features::extrude_symmetric` |
 | extrude up to a face | supported | `extrude upto=base.end` | `features::extrude_up_to_face` |
 | cut | supported | `cut 4`, `cut thru` | `features::cut_blind`, `features::cut_through` |
+| radial pin or groove across a round wall | supported | `circle d=40`, `extrude 10`, `plane XZ`, `circle d=10`, `extrude 30` | `features::tool_across_a_round_wall_centred_on_an_end_face`, `features::cut_keeps_its_radius_beside_a_thin_edge_of_the_solid` |
 | cut with draft | supported | `cut 4 draft=3` | `features::cut_draft` |
 | cut from a sketch inside the solid | supported | sketch plane below the top, or beside a taller block | `features::cut_from_inside_a_cylinder`, `features::cut_beside_a_taller_block` |
 | revolve | supported | `revolve 360 axis=y`, `revolve 90` | `features::revolve_full`, `features::revolve_partial` |
