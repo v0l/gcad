@@ -253,6 +253,7 @@ impl Body {
                 let rig = self.rig.as_ref().map(|r| Rig {
                     skin: skin.map(|s| gltf::nearest_weights(s, &self.mesh, &mesh)),
                     correctives: Vec::new(),
+                    morphs: Vec::new(),
                     ..r.clone()
                 });
                 body_of(
@@ -328,8 +329,7 @@ impl Body {
         let mut posed = rig.clone();
         match clip {
             Some(c) if c < rig.clips.len() => {
-                posed.pose = rig.sample(c, t);
-                posed.moved = rig.sample_moves(c, t);
+                posed = rig.at(c, t);
             }
             _ => {
                 posed.pose = Pose::new();
@@ -506,6 +506,16 @@ impl Run {
     }
 
     fn apply(&mut self, line: &Line) -> Result<()> {
+        if line.op == "if" {
+            return self.run(line);
+        }
+        let before = self.scene.watched();
+        self.run(line)?;
+        self.scene.follow(before);
+        Ok(())
+    }
+
+    fn run(&mut self, line: &Line) -> Result<()> {
         if self.arch.handles(line) {
             return self.arch.apply(&mut self.scope, line);
         }
@@ -786,16 +796,15 @@ fn body_of(raw: RawBody, y_up: bool) -> Body {
     let mut target_weights = Vec::new();
     if let Some(rig) = &active {
         targets = rig
-            .correctives
-            .iter()
-            .map(|c| MorphTarget {
-                name: c.name.clone(),
-                deltas: c.delta.iter().map(|d| f3(to_up(*d, y_up))).collect(),
+            .targets()
+            .map(|(name, delta)| MorphTarget {
+                name: name.to_string(),
+                deltas: delta.iter().map(|d| f3(to_up(*d, y_up))).collect(),
             })
             .collect();
         if !targets.is_empty() {
             target_weights = rig
-                .corrective_weights(&rig.pose)
+                .target_weights(&rig.pose)
                 .into_iter()
                 .map(|w| w as f32)
                 .collect();
@@ -859,21 +868,15 @@ fn body_of(raw: RawBody, y_up: bool) -> Body {
                         })
                     })
                     .collect(),
-                weights: (!rig.correctives.is_empty()).then(|| {
-                    let times = gltf::corrective_times(clip);
-                    WeightTrack {
-                        weights: times
-                            .iter()
-                            .map(|t| {
-                                rig.corrective_weights(&rig.sample(clip_index, *t))
-                                    .into_iter()
-                                    .map(|w| w as f32)
-                                    .collect()
-                            })
+                weights: Some(rig.target_track(clip_index))
+                    .filter(|track| !track.is_empty())
+                    .map(|track| WeightTrack {
+                        times: track.iter().map(|(t, _)| *t as f32).collect(),
+                        weights: track
+                            .into_iter()
+                            .map(|(_, w)| w.into_iter().map(|w| w as f32).collect())
                             .collect(),
-                        times: times.iter().map(|t| *t as f32).collect(),
-                    }
-                }),
+                    }),
             })
             .collect();
     }

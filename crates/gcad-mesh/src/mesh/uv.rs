@@ -236,24 +236,30 @@ pub struct Expanded {
     pub positions: Vec<P3>,
     pub normals: Vec<P3>,
     pub uvs: Vec<[f64; 2]>,
+    pub texture: Vec<[f64; 2]>,
     pub tangents: Vec<[f64; 4]>,
     pub triangles: Vec<[u32; 3]>,
 }
 
-pub fn expand(mesh: &Mesh, layout: &Layout) -> Expanded {
+pub fn expand(mesh: &Mesh, corners: &[super::texture::Corners]) -> Expanded {
     let smooth = mesh.vertex_normals();
     let mut out = Expanded::default();
-    let mut seen: HashMap<(u32, u64, u64), u32> = HashMap::new();
+    let textured = mesh.has_uvs();
+    let mut seen: HashMap<(u32, [u64; 2], [u64; 2]), u32> = HashMap::new();
     for (f, t) in mesh.triangles.iter().enumerate() {
         let mut tri = [0u32; 3];
         for k in 0..3 {
-            let uv = layout.corners[f][k];
-            let key = (t[k], uv[0].to_bits(), uv[1].to_bits());
+            let uv = corners[f][k];
+            let own = if textured { mesh.uvs[f][k] } else { [0.0; 2] };
+            let key = (t[k], uv.map(f64::to_bits), own.map(f64::to_bits));
             tri[k] = *seen.entry(key).or_insert_with(|| {
                 out.source.push(t[k]);
                 out.positions.push(mesh.positions[t[k] as usize]);
                 out.normals.push(smooth[t[k] as usize]);
                 out.uvs.push(uv);
+                if textured {
+                    out.texture.push(own);
+                }
                 (out.source.len() - 1) as u32
             });
         }

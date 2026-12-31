@@ -879,6 +879,16 @@ impl Model {
     }
 
     fn apply_op(&mut self, line: &Line) -> Result<String> {
+        if line.op == "if" {
+            return self.run_op(line);
+        }
+        let before = self.scene.watched();
+        let done = self.run_op(line)?;
+        self.scene.follow(before);
+        Ok(done)
+    }
+
+    fn run_op(&mut self, line: &Line) -> Result<String> {
         if let Some(done) = self.cloud_op(line) {
             return done;
         }

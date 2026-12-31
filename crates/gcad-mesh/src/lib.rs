@@ -8,6 +8,8 @@ pub mod glb;
 pub mod gltf;
 #[cfg(feature = "glb-read")]
 pub mod gltf_read;
+#[cfg(feature = "glb-read")]
+mod gltf_skeleton;
 pub mod interp;
 pub mod mesh;
 pub mod ops;

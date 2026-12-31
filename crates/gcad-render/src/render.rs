@@ -364,9 +364,8 @@ pub fn posed_rows(
                         let index = rig.clip(clip).ok()?;
                         let (_, rest) = rest.iter().find(|(n, _)| n == name)?;
                         rig.skin_fits(rest).then(|| {
-                            let mut rig = rig.clone();
-                            rig.moved = rig.sample_moves(index, t);
-                            std::sync::Arc::new(rig.posed(rest, &rig.sample(index, t)))
+                            let rig = rig.at(index, t);
+                            std::sync::Arc::new(rig.posed(rest, &rig.pose))
                         })
                     });
                     (

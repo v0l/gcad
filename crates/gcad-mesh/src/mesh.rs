@@ -19,6 +19,7 @@ pub mod skin_paint;
 pub mod skin_smooth;
 pub mod skin_twist;
 pub mod stroke;
+pub mod texture;
 pub mod uv;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -36,6 +37,8 @@ pub struct Mesh {
     pub hidden: Vec<u16>,
     pub vertex_colours: Vec<[u8; 3]>,
     pub layers: Vec<channels::Layer>,
+    pub uvs: Vec<texture::Corners>,
+    pub textures: Vec<Option<std::sync::Arc<texture::Texture>>>,
 }
 
 pub fn add(a: P3, b: P3) -> P3 {
@@ -160,6 +163,7 @@ impl Mesh {
         let base = self.positions.len() as u32;
         let remap: Vec<u16> = other.parts.iter().map(|p| self.part_index(p)).collect();
         self.merge_channels(other, base as usize);
+        self.merge_uvs(other, &remap);
         self.positions.extend(&other.positions);
         self.labels.extend(
             other
@@ -184,6 +188,11 @@ impl Mesh {
             ..Default::default()
         };
         self.transform_channels(&mut out, &f);
+        out.uvs = if flips {
+            self.uvs.iter().map(texture::flipped).collect()
+        } else {
+            self.uvs.clone()
+        };
         out
     }
 

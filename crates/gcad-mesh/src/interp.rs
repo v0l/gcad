@@ -1,4 +1,5 @@
 use crate::args::{Args, label_of, point3, positive};
+use crate::mesh::rig::{IDENTITY_QUAT, quat_axis_angle};
 use crate::mesh::sdf::{self, Combine, Primitive, Shape};
 use crate::mesh::{self, Mesh, Region, Selection};
 use crate::parse::Line;
@@ -402,39 +403,25 @@ impl Scene {
         if triangles.is_none() && max_error.is_none() {
             return Vec::new();
         }
-        let skinned: Vec<String> = self
-            .mesh_rigs
-            .iter()
-            .filter(|(_, rig)| rig.skin.is_some())
-            .map(|(name, _)| name.clone())
-            .collect();
         let mut reports = Vec::new();
-        if self.mesh_body.rig.skin.is_none()
-            && let Ok(Some(open)) = self.current_mesh()
-        {
+        if let Ok(Some(open)) = self.current_mesh() {
             let mut mesh = (*open).clone();
             let report = mesh.finish(&open, triangles, max_error);
+            mesh.follow(&open, Some(&mut self.mesh_body.rig));
             self.mesh_body.detail.full.get_or_insert(open.clone());
             reports.push(format!("body `{}`: {report}", self.body_name()));
             self.mesh_body.mesh = Some(Arc::new(mesh));
-        } else if self.mesh_body.rig.skin.is_some() {
-            reports.push(format!(
-                "body `{}` is skinned, so it keeps its triangles; put `finish` before `skin` in the file",
-                self.body_name()
-            ));
         }
         let details = &mut self.details;
+        let rigs = &mut self.mesh_rigs;
         let done: Vec<String> = self.mesh_bodies
             .iter_mut()
             .map(|(name, mesh)| {
-                if skinned.contains(name) {
-                    return format!(
-                        "body `{name}` is skinned, so it keeps its {} triangles; put `finish` before `skin` in the file",
-                        mesh.triangles.len()
-                    );
-                }
                 let reference = (**mesh).clone();
-                let report = Arc::make_mut(mesh).finish(&reference, triangles, max_error);
+                let mesh = Arc::make_mut(mesh);
+                let report = mesh.finish(&reference, triangles, max_error);
+                let rig = rigs.iter_mut().find(|(n, _)| n == name).map(|(_, r)| r);
+                mesh.follow(&reference, rig);
                 if let Some((_, d)) = details.iter_mut().find(|(n, _)| n == name) {
                     d.full.get_or_insert_with(|| Arc::new(reference));
                 }
@@ -450,6 +437,22 @@ impl Scene {
         }
         (body == self.body_name() && !self.mesh_body.detail.is_empty())
             .then(|| self.mesh_body.detail.clone())
+    }
+
+    pub fn watched(&self) -> Option<Arc<Mesh>> {
+        self.mesh_body
+            .mesh
+            .clone()
+            .filter(|m| m.has_uvs() || self.mesh_body.rig.skin_fits(m))
+    }
+
+    pub fn follow(&mut self, before: Option<Arc<Mesh>>) {
+        let (Some(before), Some(mesh)) = (before, self.mesh_body.mesh.as_mut()) else {
+            return;
+        };
+        if mesh.triangles != before.triangles {
+            Arc::make_mut(mesh).follow(&before, Some(&mut self.mesh_body.rig));
+        }
     }
 
     pub fn finish_mesh_body(&mut self) -> Result<()> {
@@ -784,12 +787,27 @@ impl Scene {
         ))
     }
 
+    fn carries_rig(&self, selection: &Selection) -> bool {
+        self.mesh_body.open_corrective.is_none()
+            && selection.mirror.is_none()
+            && selection.weights.iter().all(|w| *w == 1.0)
+            && self
+                .mesh_body
+                .mesh
+                .as_ref()
+                .is_some_and(|m| self.mesh_body.rig.skin_fits(m))
+    }
+
     pub fn mesh_move(&mut self, by: mesh::P3) -> Result<String> {
         let selection = self.selection_for("move")?;
         let before = self.sculpted("move")?.clone();
         let moved = self
             .sculpted("move")?
             .deform(&selection, |p| mesh::add(p, by));
+        if self.carries_rig(&selection) {
+            let rig = &mut self.mesh_body.rig;
+            rig.transform(|p| mesh::add(p, by), IDENTITY_QUAT);
+        }
         self.sculpt_summary(moved, &before)
     }
 
@@ -802,10 +820,13 @@ impl Scene {
         let selection = self.selection_for("rotate")?;
         let centre = about.unwrap_or(selection.centre);
         let m = mesh::rotation(axis, angle);
+        let turn = |p: mesh::P3| mesh::add(centre, mesh::apply(&m, mesh::sub(p, centre)));
         let before = self.sculpted("rotate")?.clone();
-        let moved = self.sculpted("rotate")?.deform(&selection, |p| {
-            mesh::add(centre, mesh::apply(&m, mesh::sub(p, centre)))
-        });
+        let moved = self.sculpted("rotate")?.deform(&selection, turn);
+        if self.carries_rig(&selection) {
+            let spin = quat_axis_angle(axis, angle)?;
+            self.mesh_body.rig.transform(turn, spin);
+        }
         self.sculpt_summary(moved, &before)
     }
 
@@ -817,13 +838,17 @@ impl Scene {
         if flips {
             bail!("scale factors must be positive");
         }
-        let moved = self.sculpted("scale")?.deform(&selection, |p| {
+        let sized = |p: mesh::P3| {
             let d = mesh::sub(p, centre);
             mesh::add(
                 centre,
                 [d[0] * factors[0], d[1] * factors[1], d[2] * factors[2]],
             )
-        });
+        };
+        let moved = self.sculpted("scale")?.deform(&selection, sized);
+        if self.carries_rig(&selection) {
+            self.mesh_body.rig.transform(sized, IDENTITY_QUAT);
+        }
         self.sculpt_summary(moved, &before)
     }
 
@@ -1105,7 +1130,9 @@ impl Scene {
             .iter()
             .map(|p| mirrored_name(p, axis).unwrap_or_else(|| p.clone()))
             .collect();
+        let vertices = mesh.positions.len();
         mesh.merge(&copy);
+        self.mesh_body.rig.mirror_skin(vertices, axis);
         self.describe_mesh()
     }
 }

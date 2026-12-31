@@ -2,10 +2,13 @@ use crate::glb::{ARRAY_BUFFER, Buffer, ELEMENT_ARRAY_BUFFER, UNSIGNED_INT, UNSIG
 use crate::interp::Detail;
 use crate::mesh::bake::bake_normals;
 use crate::mesh::rig::{IDENTITY_QUAT, Rig, Weights};
-use crate::mesh::uv::Expanded;
+use crate::mesh::texture::{Alpha, Texture};
+use crate::mesh::uv::{Expanded, expand};
 use crate::mesh::{Mesh, P3, length};
 use anyhow::Result;
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 pub struct Body<'a> {
     pub name: String,
@@ -181,6 +184,52 @@ fn weights_of(skin: &Weights, vertices: usize) -> (Vec<u16>, Vec<f32>) {
 
 type Flattened<'a> = (Vec<P3>, Vec<P3>, Vec<u16>, &'a [[u32; 3]], Vec<u32>);
 
+#[derive(Default)]
+struct Looks {
+    materials: Vec<Value>,
+    images: Vec<Value>,
+    textures: Vec<Value>,
+    samplers: Vec<Value>,
+    kept: HashMap<*const Texture, usize>,
+}
+
+impl Looks {
+    fn image(&mut self, b: &mut Buffer, name: &str, mime: &str, bytes: &[u8]) -> usize {
+        let view = b.view(bytes, None);
+        self.images
+            .push(json!({"name": name, "bufferView": view, "mimeType": mime}));
+        self.images.len() - 1
+    }
+
+    fn drawn(&mut self, b: &mut Buffer, name: &str, png: &[u8]) -> usize {
+        let source = self.image(b, name, "image/png", png);
+        self.textures.push(json!({"sampler": 0, "source": source}));
+        self.textures.len() - 1
+    }
+
+    fn kept(&mut self, b: &mut Buffer, texture: &Arc<Texture>) -> usize {
+        if let Some(&index) = self.kept.get(&Arc::as_ptr(texture)) {
+            return index;
+        }
+        let source = self.image(b, &texture.name, &texture.mime, &texture.bytes);
+        let mut sampler = json!({"wrapS": texture.wrap[0], "wrapT": texture.wrap[1]});
+        for (key, filter) in [
+            ("magFilter", texture.mag_filter),
+            ("minFilter", texture.min_filter),
+        ] {
+            if let Some(filter) = filter {
+                sampler[key] = json!(filter);
+            }
+        }
+        self.samplers.push(sampler);
+        self.textures
+            .push(json!({"sampler": self.samplers.len(), "source": source}));
+        self.kept
+            .insert(Arc::as_ptr(texture), self.textures.len() - 1);
+        self.textures.len() - 1
+    }
+}
+
 struct Level {
     targets: Vec<Vec<P3>>,
     mesh: Mesh,
@@ -206,6 +255,7 @@ pub fn lod_meshes(base: &Mesh, detail: &Detail) -> Vec<Mesh> {
             let mut level = source.clone();
             let target = size_of(*spec, source.triangles.len());
             level.finish(source, Some(target), None);
+            level.carry_uvs(source);
             level
         })
         .collect()
@@ -235,7 +285,7 @@ pub(crate) fn nearest_weights(skin: &Weights, from: &Mesh, to: &Mesh) -> Weights
 fn levels_of(body: &Body<'_>, rig: Option<&Rig>) -> Vec<Level> {
     let skin = rig.and_then(|r| r.skin.clone());
     let targets = rig
-        .map(|r| r.correctives.iter().map(|c| c.delta.clone()).collect())
+        .map(|r| r.targets().map(|(_, delta)| delta.clone()).collect())
         .unwrap_or_default();
     let mut first = Level {
         targets,
@@ -250,6 +300,8 @@ fn levels_of(body: &Body<'_>, rig: Option<&Rig>) -> Vec<Level> {
         let baked = bake_normals(body.mesh, high, size);
         first.map = Some(baked.png());
         first.expanded = Some(baked.expanded);
+    } else {
+        first.expanded = textured(body.mesh);
     }
     let mut out = vec![first];
     if let Some(detail) = detail {
@@ -257,21 +309,28 @@ fn levels_of(body: &Body<'_>, rig: Option<&Rig>) -> Vec<Level> {
             let weights = skin.as_ref().map(|s| nearest_weights(s, body.mesh, &mesh));
             out.push(Level {
                 targets: Vec::new(),
-                mesh,
                 skin: weights,
                 map: None,
-                expanded: None,
+                expanded: textured(&mesh),
+                mesh,
             });
         }
     }
     out
 }
 
+fn textured(mesh: &Mesh) -> Option<Expanded> {
+    mesh.has_uvs().then(|| expand(mesh, &mesh.uvs))
+}
+
+fn pairs(b: &mut Buffer, uvs: &[[f64; 2]]) -> Value {
+    let flat: Vec<f32> = uvs.iter().flat_map(|q| q.map(|v| v as f32)).collect();
+    json!(b.floats(&flat, 2, "VEC2", Some(ARRAY_BUFFER), false))
+}
+
 fn emit_level(
     b: &mut Buffer,
-    materials: &mut Vec<Value>,
-    images: &mut Vec<Value>,
-    textures: &mut Vec<Value>,
+    looks: &mut Looks,
     body: &Body<'_>,
     level: &Level,
     name: &str,
@@ -317,13 +376,11 @@ fn emit_level(
     );
     let mut attributes = json!({"POSITION": position, "NORMAL": normal});
     let mut normal_texture = None;
+    let mut own_set = 0;
+    if let Some(e) = &level.expanded {
+        attributes["TEXCOORD_0"] = pairs(b, &e.uvs);
+    }
     if let (Some(e), Some(png)) = (&level.expanded, &level.map) {
-        let uvs: Vec<f32> = e
-            .uvs
-            .iter()
-            .flat_map(|q| [q[0] as f32, q[1] as f32])
-            .collect();
-        attributes["TEXCOORD_0"] = json!(b.floats(&uvs, 2, "VEC2", Some(ARRAY_BUFFER), false));
         let tangents: Vec<f32> = e
             .tangents
             .iter()
@@ -333,10 +390,11 @@ fn emit_level(
             })
             .collect();
         attributes["TANGENT"] = json!(b.floats(&tangents, 4, "VEC4", Some(ARRAY_BUFFER), false));
-        let view = b.view(png, None);
-        images.push(json!({"name": format!("{}.normal", body.name), "bufferView": view, "mimeType": "image/png"}));
-        textures.push(json!({"sampler": 0, "source": images.len() - 1}));
-        normal_texture = Some(textures.len() - 1);
+        normal_texture = Some(looks.drawn(b, &format!("{}.normal", body.name), png));
+        if !e.texture.is_empty() {
+            attributes["TEXCOORD_1"] = pairs(b, &e.texture);
+            own_set = 1;
+        }
     }
     if let Some(skin) = &level.skin {
         let per_vertex: Weights = source.iter().map(|&i| skin[i as usize].clone()).collect();
@@ -392,11 +450,29 @@ fn emit_level(
         if let Some(t) = normal_texture {
             material["normalTexture"] = json!({"index": t});
         }
-        materials.push(material);
+        if let Some(texture) = mesh.texture_of(part).filter(|_| mesh.has_uvs()) {
+            let mut slot = json!({"index": looks.kept(b, texture)});
+            if own_set > 0 {
+                slot["texCoord"] = json!(own_set);
+            }
+            material["pbrMetallicRoughness"]["baseColorTexture"] = slot;
+            if texture.double_sided {
+                material["doubleSided"] = json!(true);
+            }
+            match texture.alpha {
+                Alpha::Opaque => {}
+                Alpha::Mask(cutoff) => {
+                    material["alphaMode"] = json!("MASK");
+                    material["alphaCutoff"] = json!(cutoff);
+                }
+                Alpha::Blend => material["alphaMode"] = json!("BLEND"),
+            }
+        }
+        looks.materials.push(material);
         let mut primitive = json!({
             "attributes": attributes,
             "indices": accessor,
-            "material": materials.len() - 1,
+            "material": looks.materials.len() - 1,
             "mode": 4,
         });
         if !targets.is_empty() {
@@ -409,9 +485,7 @@ fn emit_level(
 
 fn emit_fur(
     b: &mut Buffer,
-    materials: &mut Vec<Value>,
-    images: &mut Vec<Value>,
-    textures: &mut Vec<Value>,
+    looks: &mut Looks,
     body: &Body<'_>,
     rig: Option<&Rig>,
     mesh_json: &mut Value,
@@ -419,7 +493,7 @@ fn emit_fur(
     let Some(detail) = body.detail.as_ref().filter(|d| !d.fur.is_empty()) else {
         return;
     };
-    if rig.is_some_and(|r| !r.correctives.is_empty()) {
+    if rig.is_some_and(Rig::has_targets) {
         return;
     }
     let skin = rig.and_then(|r| r.skin.as_ref());
@@ -477,12 +551,10 @@ fn emit_fur(
             None,
         );
         let texture = *texture.get_or_insert_with(|| {
-            let view = b.view(&crate::mesh::fur::strand_png(), None);
-            images.push(json!({"name": format!("{}.strand", body.name), "bufferView": view, "mimeType": "image/png"}));
-            textures.push(json!({"sampler": 0, "source": images.len() - 1}));
-            textures.len() - 1
+            let png = crate::mesh::fur::strand_png();
+            looks.drawn(b, &format!("{}.strand", body.name), &png)
         });
-        materials.push(json!({
+        looks.materials.push(json!({
             "name": format!("{}.fur{}", body.name, k),
             "alphaMode": "MASK",
             "alphaCutoff": 0.5,
@@ -498,23 +570,11 @@ fn emit_fur(
             list.push(json!({
                 "attributes": attributes,
                 "indices": accessor,
-                "material": materials.len() - 1,
+                "material": looks.materials.len() - 1,
                 "mode": 4,
             }));
         }
     }
-}
-
-pub(crate) fn corrective_times(clip: &crate::mesh::rig::Clip) -> Vec<f64> {
-    let duration = clip.duration();
-    let frames = (duration * clip.fps).ceil() as usize;
-    let mut times: Vec<f64> = (0..=frames).map(|k| k as f64 / clip.fps).collect();
-    times.retain(|t| *t < duration - 1.0e-9);
-    times.push(duration);
-    times.extend(clip.keys.iter().map(|k| k.t));
-    times.sort_by(f64::total_cmp);
-    times.dedup_by(|a, b| (*a - *b).abs() < 1.0e-9);
-    times
 }
 
 pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
@@ -523,10 +583,8 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
     let mut scene: Vec<usize> = Vec::new();
     let mut meshes: Vec<Value> = Vec::new();
     let mut skins: Vec<Value> = Vec::new();
-    let mut materials: Vec<Value> = Vec::new();
+    let mut looks = Looks::default();
     let mut animations: Vec<Value> = Vec::new();
-    let mut images: Vec<Value> = Vec::new();
-    let mut textures: Vec<Value> = Vec::new();
     for body in bodies {
         let rig = body.rig.filter(|r| r.skin_fits(body.mesh));
         let levels = levels_of(body, rig);
@@ -539,9 +597,7 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
             };
             let json = emit_level(
                 &mut b,
-                &mut materials,
-                &mut images,
-                &mut textures,
+                &mut looks,
                 body,
                 level,
                 &name,
@@ -551,9 +607,7 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
             if k == 0 {
                 emit_fur(
                     &mut b,
-                    &mut materials,
-                    &mut images,
-                    &mut textures,
+                    &mut looks,
                     body,
                     rig,
                     &mut meshes[mesh_indices[0]],
@@ -562,10 +616,10 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
         }
         let mesh_index = mesh_indices[0];
         let mut node = json!({"name": body.name, "mesh": mesh_index});
-        if let Some(rig) = rig.filter(|r| !r.correctives.is_empty()) {
-            let weights = rig.corrective_weights(&rig.pose);
+        if let Some(rig) = rig.filter(|r| r.has_targets()) {
+            let weights = rig.target_weights(&rig.pose);
             meshes[mesh_index]["weights"] = json!(weights);
-            meshes[mesh_index]["extras"] = json!({"targetNames": rig.correctives.iter().map(|c| c.name.clone()).collect::<Vec<_>>()});
+            meshes[mesh_index]["extras"] = json!({"targetNames": rig.targets().map(|(name, _)| name).collect::<Vec<_>>()});
         }
         let mut lod_nodes = Vec::new();
         for (k, mesh_index) in mesh_indices.iter().enumerate().skip(1) {
@@ -667,14 +721,13 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
                         "target": {"node": base + bone, "path": "translation"},
                     }));
                 }
-                if !rig.correctives.is_empty() {
-                    let times = corrective_times(clip);
-                    let mut values: Vec<f32> = Vec::new();
-                    for t in &times {
-                        let pose = rig.sample(clip_index, *t);
-                        values.extend(rig.corrective_weights(&pose).iter().map(|w| *w as f32));
-                    }
-                    let float_times: Vec<f32> = times.iter().map(|t| *t as f32).collect();
+                let track = rig.target_track(clip_index);
+                if !track.is_empty() {
+                    let values: Vec<f32> = track
+                        .iter()
+                        .flat_map(|(_, w)| w.iter().map(|w| *w as f32))
+                        .collect();
+                    let float_times: Vec<f32> = track.iter().map(|(t, _)| *t as f32).collect();
                     let input = b.floats(&float_times, 1, "SCALAR", None, true);
                     let output = b.floats(&values, 1, "SCALAR", None, false);
                     samplers
@@ -720,13 +773,15 @@ pub fn glb(bodies: &[Body<'_>]) -> Result<Vec<u8>> {
         "scenes": [{"nodes": scene}],
         "nodes": nodes,
         "meshes": meshes,
-        "materials": materials,
+        "materials": looks.materials,
     });
-    if !images.is_empty() {
-        root["images"] = json!(images);
-        root["textures"] = json!(textures);
-        root["samplers"] =
-            json!([{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]);
+    if !looks.images.is_empty() {
+        let mut samplers =
+            vec![json!({"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071})];
+        samplers.extend(looks.samplers);
+        root["images"] = json!(looks.images);
+        root["textures"] = json!(looks.textures);
+        root["samplers"] = json!(samplers);
     }
     if nodes.iter().any(|n| n.get("extensions").is_some()) {
         root["extensionsUsed"] = json!(["MSFT_lod"]);

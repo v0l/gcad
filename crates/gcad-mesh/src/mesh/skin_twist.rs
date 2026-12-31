@@ -1,25 +1,10 @@
-use super::rig::{IDENTITY_QUAT, Pose, Quat, Rig};
+use super::rig::{IDENTITY_QUAT, Pose, Quat, Rig, conjugate, quat_mul};
 use super::{P3, dot, normalized};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Twist {
     pub segments: Vec<usize>,
     pub axis: P3,
-}
-
-fn quat_mul(a: Quat, b: Quat) -> Quat {
-    let [ax, ay, az, aw] = a;
-    let [bx, by, bz, bw] = b;
-    [
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-        aw * bw - ax * bx - ay * by - az * bz,
-    ]
-}
-
-fn conjugate(q: Quat) -> Quat {
-    [-q[0], -q[1], -q[2], q[3]]
 }
 
 pub fn split(q: Quat, axis: P3) -> (f64, Quat) {

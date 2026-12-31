@@ -1,21 +1,10 @@
-use super::rig::{Quat, Weights, Xf};
+use super::rig::{Quat, Weights, Xf, quat_mul};
 use super::{P3, add, cross, scale, sub};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dual {
     pub real: Quat,
     pub dual: Quat,
-}
-
-fn quat_mul(a: Quat, b: Quat) -> Quat {
-    let [ax, ay, az, aw] = a;
-    let [bx, by, bz, bw] = b;
-    [
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-        aw * bw - ax * bx - ay * by - az * bz,
-    ]
 }
 
 pub fn quat_of(m: &[[f64; 3]; 3]) -> Quat {

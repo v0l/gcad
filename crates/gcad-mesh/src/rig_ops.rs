@@ -1,6 +1,6 @@
 use crate::args::{Args, direction, point3, positive};
 use crate::interp::{Scene, mirrored_name};
-use crate::mesh::rig::{self, Bone, Clip, IDENTITY_QUAT, Key, MoveKey, Quat, Rig};
+use crate::mesh::rig::{self, Bone, Clip, IDENTITY_QUAT, Key, MoveKey, Quat, Rig, quat_mul};
 use crate::mesh::skin_heat;
 use crate::mesh::skin_paint;
 use crate::mesh::skin_smooth::{self, SmoothOptions};
@@ -47,17 +47,6 @@ pub struct OpenCorrective {
     from: f64,
     to: f64,
     base: Vec<P3>,
-}
-
-fn quat_mul(a: Quat, b: Quat) -> Quat {
-    let [ax, ay, az, aw] = a;
-    let [bx, by, bz, bw] = b;
-    [
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-        aw * bw - ax * bx - ay * by - az * bz,
-    ]
 }
 
 impl Scene {
@@ -604,8 +593,7 @@ impl Scene {
             let rig = &mut self.mesh_body.rig;
             let clip = rig.clip(name)?;
             let t = args.optional_number("t", scope)?.unwrap_or(0.0);
-            rig.pose = rig.sample(clip, t);
-            rig.moved = rig.sample_moves(clip, t);
+            *rig = rig.at(clip, t);
             return self.pose_summary(&format!("pose of clip `{name}` at {t} s"));
         }
         let name = args.text("bone")?;
@@ -639,7 +627,7 @@ impl Scene {
         self.start_mesh("clip")?;
         let args = Args::new(line, &["name"], &["fps"], false)?;
         let name = args.text("name")?.to_string();
-        let fps = positive(args.optional_number("fps", scope)?.unwrap_or(24.0), "fps")?;
+        let fps = positive(args.optional_number("fps", scope)?.unwrap_or(rig::DEFAULT_FPS), "fps")?;
         let rig = &mut self.mesh_body.rig;
         if rig.clips.iter().any(|c| c.name == name) {
             bail!("there is already a clip called `{name}`");
@@ -649,6 +637,7 @@ impl Scene {
             fps,
             keys: Vec::new(),
             moves: Vec::new(),
+            morphs: Vec::new(),
         });
         self.mesh_body.clip = Some(rig.clips.len() - 1);
         Ok(format!(

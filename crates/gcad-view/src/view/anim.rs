@@ -87,7 +87,10 @@ impl Playback {
 
     pub fn posed(&self, rig: &Rig, rest: &Mesh) -> Mesh {
         let (pose, moves) = self.pose(rig);
-        let mut rig = rig.clone();
+        let mut rig = match self.clip_index(rig) {
+            Some(clip) => rig.at(clip, self.line.time),
+            None => rig.clone(),
+        };
         rig.moved = moves;
         rig.posed(rest, &pose)
     }

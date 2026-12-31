@@ -126,6 +126,7 @@ impl Mesh {
         out.mask = self.mask.clone();
         out.vertex_colours = self.vertex_colours.clone();
         out.hidden = self.hidden.clone();
+        out.textures = self.textures.clone();
         out.layers = self
             .layers
             .iter()

@@ -200,6 +200,7 @@ impl Model {
             .unwrap_or_default();
         let mut surfaces = Vec::new();
         let mut unread = Vec::new();
+        let mut rig = mesh::rig::Rig::default();
         let mut mesh = match ext.as_str() {
             "glb" => {
                 let bytes = crate::host::read(path)
@@ -208,6 +209,7 @@ impl Model {
                     .with_context(|| format!("reading {}", path.display()))?;
                 surfaces = file.surfaces;
                 unread = file.unread;
+                rig = file.rig;
                 file.mesh
             }
             "obj" => {
@@ -259,12 +261,27 @@ impl Model {
             mesh.parts = vec![label_of(line)];
         }
         let parts = mesh.parts.clone();
+        let textures = mesh.textures.iter().flatten().count();
+        let kept: Vec<String> = [
+            (rig.bones.len(), "bone(s)"),
+            (rig.clips.len(), "clip(s)"),
+            (rig.morphs.len(), "morph target(s)"),
+            (textures, "textured part(s)"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+        self.scene.mesh_body.rig = rig;
         self.scene.mesh_body.mesh = Some(Arc::new(mesh));
         for (part, surface) in parts.iter().zip(surfaces) {
             self.scene
                 .colour_mesh_part(part, surface.colour, None, None, surface.metal)?;
         }
         let mut report = self.scene.describe_mesh()?;
+        if !kept.is_empty() {
+            report.push_str(&format!("; with {}", kept.join(", ")));
+        }
         if !unread.is_empty() {
             report.push_str(&format!("; not read: {}", unread.join(", ")));
         }

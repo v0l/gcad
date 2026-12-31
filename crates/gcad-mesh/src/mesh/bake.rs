@@ -23,7 +23,7 @@ fn barycentric(p: [f64; 2], a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<[f6
     Some([u, v, 1.0 - u - v])
 }
 
-fn weights_in(p: P3, a: P3, b: P3, c: P3) -> [f64; 3] {
+pub(crate) fn weights_in(p: P3, a: P3, b: P3, c: P3) -> [f64; 3] {
     let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
     let (d00, d01, d11) = (dot(ab, ab), dot(ab, ac), dot(ac, ac));
     let (d20, d21) = (dot(ap, ab), dot(ap, ac));
@@ -42,7 +42,7 @@ fn encode(v: f64) -> u8 {
 
 pub fn bake_normals(low: &Mesh, high: &Mesh, size: usize) -> Baked {
     let layout = unwrap(low, size);
-    let expanded = expand(low, &layout);
+    let expanded = expand(low, &layout.corners);
     let high_normals = high.vertex_normals();
     let surface = Surface::new(high);
     let s = size as f64;

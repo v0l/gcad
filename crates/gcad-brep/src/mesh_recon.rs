@@ -89,8 +89,13 @@ impl Model {
         edit: impl FnOnce(&mut Mesh) -> Result<String>,
     ) -> Result<String> {
         if let Some(at) = self.scene.mesh_bodies.iter().position(|(n, _)| n == name) {
+            let before = self.scene.mesh_bodies[at].1.clone();
             let mesh = Arc::make_mut(&mut self.scene.mesh_bodies[at].1);
-            return edit(mesh);
+            let done = edit(mesh)?;
+            let rigs = &mut self.scene.mesh_rigs;
+            let rig = rigs.iter_mut().find(|(n, _)| n == name).map(|(_, r)| r);
+            mesh.follow(&before, rig);
+            return Ok(done);
         }
         let current = self.scene.body_name();
         let in_current = self

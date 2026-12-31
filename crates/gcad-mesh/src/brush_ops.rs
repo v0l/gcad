@@ -564,11 +564,9 @@ impl Scene {
             let extra: Vec<_> = plate.origin.iter().map(|&i| skin[i as usize].clone()).collect();
             skin.extend(extra);
         }
-        for corrective in &mut rig.correctives {
-            if corrective.delta.len() == vertices {
-                let extra: Vec<_> = plate.origin.iter().map(|&i| corrective.delta[i as usize]).collect();
-                corrective.delta.extend(extra);
-            }
+        for delta in rig.deltas_mut().filter(|d| d.len() == vertices) {
+            let extra: Vec<_> = plate.origin.iter().map(|&i| delta[i as usize]).collect();
+            delta.extend(extra);
         }
         Ok(format!(
             "plate `{name}` of {} triangles, {} rim edges, volume {:.3}",
@@ -760,11 +758,6 @@ impl Scene {
         if !(0.0..180.0).contains(&crease) || crease == 0.0 {
             bail!("`crease` is an angle from 0 to 180 degrees, got {crease}");
         }
-        if self.mesh_body.rig.skin.is_some() {
-            bail!(
-                "`finish` goes before `skin`: decimate first, then bind the skin to the final triangles"
-            );
-        }
         let focus: Vec<&str> = args
             .values
             .get("focus")
@@ -817,7 +810,11 @@ impl Scene {
             keep.crease_cos = Some(crease.to_radians().cos());
         }
         if keep_words.contains(&"uv") {
-            keep.charts = Some(crate::mesh::uv::charts(&reference).0);
+            keep.charts = Some(if reference.has_uvs() {
+                reference.uv_islands()
+            } else {
+                crate::mesh::uv::charts(&reference).0
+            });
         }
         if keep_words.contains(&"colours") || keep_words.contains(&"colors") {
             keep.colours = Some(colour_ids);

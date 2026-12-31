@@ -136,7 +136,11 @@ impl Mesh {
 
     fn border_edges(&self, keep: &Keep) -> Vec<[u32; 3]> {
         let mut out = Vec::new();
-        let edges = if keep.crease_cos.is_some() || keep.charts.is_some() {
+        let charts = keep
+            .charts
+            .clone()
+            .or_else(|| self.has_uvs().then(|| self.uv_islands()));
+        let edges = if keep.crease_cos.is_some() || charts.is_some() {
             super::uv::edge_triangles(self)
         } else {
             HashMap::new()
@@ -160,7 +164,7 @@ impl Mesh {
                     if let Some(limit) = keep.crease_cos {
                         border |= dot(normal_of(f), normal_of(g)) < limit;
                     }
-                    if let Some(charts) = &keep.charts {
+                    if let Some(charts) = &charts {
                         border |= charts[f as usize] != charts[g as usize];
                     }
                 }
@@ -455,6 +459,8 @@ impl Mesh {
                 Vec::new()
             },
             layers: Vec::new(),
+            uvs: Vec::new(),
+            textures: Vec::new(),
         };
         (mesh, representative)
     }

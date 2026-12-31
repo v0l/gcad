@@ -1,11 +1,16 @@
 use crate::gltf::{encoded, linear, z_up};
+use crate::gltf_skeleton::{Skeleton, Tree, mirrors, moved, turned, unique};
+use crate::mesh::rig::{Morph, Rig, Weights, trim};
+use crate::mesh::texture::{Alpha, Corners, Texture, flipped};
 use crate::mesh::{Mesh, P3};
 use anyhow::{Context, Result, anyhow, bail};
 use gltf::buffer::Source;
 use gltf::image::Source as Picture;
+use gltf::material::AlphaMode;
 use gltf::mesh::Mode;
 use gltf::texture::WrappingMode;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 pub struct Surface {
     pub colour: [f64; 3],
@@ -15,48 +20,27 @@ pub struct Surface {
 pub struct Imported {
     pub mesh: Mesh,
     pub surfaces: Vec<Surface>,
+    pub rig: Rig,
     pub unread: Vec<&'static str>,
 }
 
-type Mat = [[f64; 4]; 4];
-type Influences = (Vec<[u16; 4]>, Vec<[f32; 4]>);
-
-const IDENTITY: Mat = [
-    [1.0, 0.0, 0.0, 0.0],
-    [0.0, 1.0, 0.0, 0.0],
-    [0.0, 0.0, 1.0, 0.0],
-    [0.0, 0.0, 0.0, 1.0],
-];
-
-fn columns(m: [[f32; 4]; 4]) -> Mat {
-    m.map(|c| c.map(f64::from))
-}
-
-fn product(a: &Mat, b: &Mat) -> Mat {
-    std::array::from_fn(|c| std::array::from_fn(|r| (0..4).map(|k| a[k][r] * b[c][k]).sum()))
-}
-
-fn moved(m: &Mat, p: P3) -> P3 {
-    std::array::from_fn(|r| m[0][r] * p[0] + m[1][r] * p[1] + m[2][r] * p[2] + m[3][r])
-}
-
-fn mirrors(m: &Mat) -> bool {
-    let [a, b, c, _] = m;
-    a[0] * (b[1] * c[2] - b[2] * c[1]) - b[0] * (a[1] * c[2] - a[2] * c[1])
-        + c[0] * (a[1] * b[2] - a[2] * b[1])
-        < 0.0
-}
+type Influences = Vec<(Vec<[u16; 4]>, Vec<[f32; 4]>)>;
 
 struct Reader<'a> {
     blob: &'a [u8],
-    worlds: HashMap<usize, Mat>,
-    order: Vec<usize>,
+    tree: Tree,
+    skeleton: Skeleton,
+    skin: Weights,
+    morphs: Vec<Morph>,
+    morph_of: HashMap<(usize, usize), usize>,
+    textures: HashMap<(usize, usize), Arc<Texture>>,
     images: HashMap<usize, Option<image::RgbaImage>>,
     mesh: Mesh,
     surfaces: Vec<Surface>,
     colours: Vec<[u8; 3]>,
     painted: bool,
-    triangles: Vec<([u32; 3], u16)>,
+    triangles: Vec<([u32; 3], u16, Corners)>,
+    mapped: bool,
     unread: Vec<&'static str>,
 }
 
@@ -74,40 +58,82 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn walk(&mut self, node: gltf::Node<'_>, parent: &Mat) {
-        let world = product(parent, &columns(node.transform().matrix()));
-        self.worlds.insert(node.index(), world);
-        self.order.push(node.index());
-        for child in node.children() {
-            self.walk(child, &world);
-        }
-    }
-
-    fn joints(&self, skin: &gltf::Skin<'_>) -> Vec<Mat> {
-        let mut inverse = skin
-            .reader(|b| self.data(b))
-            .read_inverse_bind_matrices()
-            .map(|m| m.map(columns).collect::<Vec<_>>())
-            .unwrap_or_default()
-            .into_iter();
-        skin.joints()
-            .map(|joint| {
-                let world = self.worlds.get(&joint.index()).unwrap_or(&IDENTITY);
-                product(world, &inverse.next().unwrap_or(IDENTITY))
+    fn morphs_of(&mut self, node: &gltf::Node<'_>, mesh: &gltf::Mesh<'_>) -> Vec<usize> {
+        let count = mesh
+            .primitives()
+            .map(|p| p.morph_targets().count())
+            .max()
+            .unwrap_or(0);
+        let named: Vec<String> = mesh
+            .extras()
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.get()).ok())
+            .and_then(|extras| serde_json::from_value(extras["targetNames"].clone()).ok())
+            .unwrap_or_default();
+        let weights = node.weights().or(mesh.weights()).unwrap_or_default();
+        (0..count)
+            .map(|i| {
+                let name = named
+                    .get(i)
+                    .cloned()
+                    .unwrap_or_else(|| format!("morph_{}", i + 1));
+                let name = unique(&name, |n| self.morphs.iter().any(|m| m.name == n));
+                let index = self.morphs.len();
+                self.morphs.push(Morph {
+                    name,
+                    weight: weights.get(i).copied().map_or(0.0, f64::from),
+                    delta: vec![[0.0; 3]; self.mesh.positions.len()],
+                });
+                self.morph_of.insert((node.index(), i), index);
+                index
             })
             .collect()
     }
 
-    fn part(&mut self, name: String) -> Result<u16> {
-        let name = name.split_whitespace().collect::<Vec<_>>().join("_");
-        let mut unique = name.clone();
-        let mut n = 2;
-        while self.mesh.parts.contains(&unique) {
-            unique = format!("{name}_{n}");
-            n += 1;
+    fn texture(
+        &mut self,
+        texture: &gltf::Texture<'_>,
+        material: &gltf::Material<'_>,
+    ) -> Option<Arc<Texture>> {
+        let key = (texture.index(), material.index()?);
+        if let Some(kept) = self.textures.get(&key) {
+            return Some(kept.clone());
         }
+        let image = texture.source();
+        let Picture::View { view, mime_type } = image.source() else {
+            return None;
+        };
+        let bytes = self
+            .data(view.buffer())?
+            .get(view.offset()..view.offset() + view.length())?;
+        let sampler = texture.sampler();
+        let kept = Arc::new(Texture {
+            name: image
+                .name()
+                .or(texture.name())
+                .or(material.name())
+                .unwrap_or("texture")
+                .to_string(),
+            mime: mime_type.to_string(),
+            bytes: bytes.to_vec(),
+            wrap: [sampler.wrap_s(), sampler.wrap_t()].map(|w| w.as_gl_enum()),
+            mag_filter: sampler.mag_filter().map(|f| f.as_gl_enum()),
+            min_filter: sampler.min_filter().map(|f| f.as_gl_enum()),
+            alpha: match material.alpha_mode() {
+                AlphaMode::Opaque => Alpha::Opaque,
+                AlphaMode::Mask => Alpha::Mask(material.alpha_cutoff().map_or(0.5, f64::from)),
+                AlphaMode::Blend => Alpha::Blend,
+            },
+            double_sided: material.double_sided(),
+        });
+        self.textures.insert(key, kept.clone());
+        Some(kept)
+    }
+
+    fn part(&mut self, name: String) -> Result<u16> {
+        let name = unique(&name, |n| self.mesh.parts.iter().any(|p| p == n));
         let part = u16::try_from(self.mesh.parts.len()).context("too many parts")?;
-        self.mesh.parts.push(unique);
+        self.mesh.parts.push(name);
         Ok(part)
     }
 
@@ -129,12 +155,9 @@ impl<'a> Reader<'a> {
         let Some(mesh) = node.mesh() else {
             return Ok(());
         };
-        let world = self.worlds[&node.index()];
-        let joints = node.skin().map(|s| self.joints(&s)).unwrap_or_default();
-        if node.skin().is_some() {
-            self.note("skins");
-        }
-        let mut welded: HashMap<[u64; 3], u32> = HashMap::new();
+        let placed = self.skeleton.place(&node, &self.tree);
+        let morphs = self.morphs_of(&node, &mesh);
+        let mut welded: HashMap<Vec<u64>, u32> = HashMap::new();
         for primitive in mesh.primitives() {
             let mode = primitive.mode();
             if !matches!(
@@ -143,9 +166,6 @@ impl<'a> Reader<'a> {
             ) {
                 self.note("points and lines");
                 continue;
-            }
-            if primitive.morph_targets().next().is_some() {
-                self.note("morph targets");
             }
             let reader = primitive.reader(|b| self.data(b));
             let positions: Vec<P3> = reader
@@ -160,21 +180,44 @@ impl<'a> Reader<'a> {
             if indices.iter().any(|&i| i as usize >= positions.len()) {
                 bail!("an index points past the last position");
             }
-            let skinned: Option<Influences> = reader
-                .read_joints(0)
-                .zip(reader.read_weights(0))
-                .filter(|_| !joints.is_empty())
-                .map(|(j, w)| (j.into_u16().collect(), w.into_f32().collect()));
+            let influences: Influences = (0..)
+                .map_while(|set| reader.read_joints(set).zip(reader.read_weights(set)))
+                .filter(|_| node.skin().is_some())
+                .map(|(j, w)| (j.into_u16().collect(), w.into_f32().collect()))
+                .collect();
+            let shapes: Vec<Option<Vec<P3>>> = reader
+                .read_morph_targets()
+                .map(|(p, _, _)| p.map(|p| p.map(|d| d.map(f64::from)).collect()))
+                .collect();
             let material = primitive.material();
             let pbr = material.pbr_metallic_roughness();
             let factor = pbr.base_color_factor().map(f64::from);
             let vertex: Option<Vec<[f32; 4]>> =
                 reader.read_colors(0).map(|c| c.into_rgba_f32().collect());
             let texture = pbr.base_color_texture();
-            let uvs: Option<Vec<[f32; 2]>> = texture
-                .as_ref()
-                .and_then(|t| reader.read_tex_coords(t.tex_coord()))
-                .map(|uv| uv.into_f32().collect());
+            let shift = texture.as_ref().and_then(|t| t.texture_transform());
+            let set = texture.as_ref().map_or(0, |t| {
+                shift
+                    .as_ref()
+                    .and_then(|s| s.tex_coord())
+                    .unwrap_or(t.tex_coord())
+            });
+            let uvs: Option<Vec<[f32; 2]>> = reader.read_tex_coords(set).map(|uv| {
+                uv.into_f32()
+                    .map(|uv| shift.as_ref().map_or(uv, |s| shifted(uv, s)))
+                    .collect()
+            });
+            if uvs.as_ref().is_some_and(|uv| uv.len() < positions.len()) {
+                bail!("the UVs are shorter than the positions");
+            }
+            self.mapped |= uvs.is_some();
+            if material.normal_texture().is_some()
+                || material.occlusion_texture().is_some()
+                || material.emissive_texture().is_some()
+                || pbr.metallic_roughness_texture().is_some()
+            {
+                self.note("normal, roughness, occlusion and glow maps");
+            }
             let own = material
                 .name()
                 .map(|name| {
@@ -195,47 +238,61 @@ impl<'a> Reader<'a> {
                 metal: (metal > 0.0 && (metal, rough) != (1.0, 1.0))
                     .then(|| (f64::from(metal), f64::from(rough))),
             });
+            let kept = match (&texture, &uvs) {
+                (Some(t), Some(_)) => self.texture(&t.texture(), &material),
+                _ => None,
+            };
+            if texture.is_some() && kept.is_none() {
+                self.note("textures");
+            }
+            self.mesh.textures.push(kept);
             let sampler = texture.as_ref().map(|t| t.texture().sampler());
             let picture = match (&texture, &uvs) {
                 (Some(t), Some(_)) => self.picture(t.texture().source()).cloned(),
                 _ => None,
             };
-            if texture.is_some() {
-                self.note(match picture {
-                    Some(_) => "UVs (textures were sampled to vertex colours)",
-                    None => "textures",
-                });
-            }
             self.painted |= vertex.is_some() || picture.is_some();
             let mut ids = Vec::with_capacity(positions.len());
             for (i, &p) in positions.iter().enumerate() {
-                let posed = match &skinned {
-                    Some((j, w)) => {
-                        let (Some(j), Some(w)) = (j.get(i), w.get(i)) else {
-                            bail!("skin weights are shorter than the positions");
-                        };
-                        let total: f64 = w.iter().map(|&w| f64::from(w)).sum();
-                        let mut sum = [0.0; 3];
-                        for k in 0..4 {
-                            if w[k] > 0.0 && total > 0.0 {
-                                let joint = joints
-                                    .get(j[k] as usize)
-                                    .ok_or_else(|| anyhow!("a vertex names a missing joint"))?;
-                                let q = moved(joint, p);
-                                for axis in 0..3 {
-                                    sum[axis] += q[axis] * f64::from(w[k]) / total;
-                                }
-                            }
+                let mut held: Vec<(usize, f64)> = Vec::new();
+                for (j, w) in &influences {
+                    let (Some(j), Some(w)) = (j.get(i), w.get(i)) else {
+                        bail!("skin weights are shorter than the positions");
+                    };
+                    for (j, w) in j.iter().zip(w).filter(|(_, w)| **w > 0.0) {
+                        let bone = *placed
+                            .bones
+                            .get(*j as usize)
+                            .ok_or_else(|| anyhow!("a vertex names a missing joint"))?;
+                        match held.iter_mut().find(|(b, _)| *b == bone) {
+                            Some((_, sum)) => *sum += f64::from(*w),
+                            None => held.push((bone, f64::from(*w))),
                         }
-                        sum
                     }
-                    None => moved(&world, p),
-                };
-                let at = z_up(posed);
+                }
+                if held.is_empty() {
+                    held.extend(placed.bones.first().map(|&b| (b, 1.0)));
+                }
+                let held = trim(held);
+                let mut deltas = Vec::with_capacity(morphs.len());
+                for m in 0..morphs.len() {
+                    let d = match shapes.get(m).and_then(Option::as_ref) {
+                        Some(shape) => *shape
+                            .get(i)
+                            .ok_or_else(|| anyhow!("a morph target is shorter than the mesh"))?,
+                        None => [0.0; 3],
+                    };
+                    deltas.push(z_up(turned(&placed.into, d)));
+                }
+                let at = z_up(moved(&placed.into, p));
                 let next = u32::try_from(self.mesh.positions.len()).context("too many vertices")?;
-                let id = *welded
-                    .entry(at.map(|v| (v + 0.0).to_bits()))
-                    .or_insert(next);
+                let key: Vec<u64> = at
+                    .iter()
+                    .chain(deltas.iter().flatten())
+                    .map(|v| (v + 0.0).to_bits())
+                    .chain(held.iter().flat_map(|(b, w)| [*b as u64, w.to_bits()]))
+                    .collect();
+                let id = *welded.entry(key).or_insert(next);
                 if id == next {
                     let mut colour = factor;
                     if let Some(c) = vertex.as_ref().and_then(|v| v.get(i)) {
@@ -252,12 +309,19 @@ impl<'a> Reader<'a> {
                         }
                     }
                     self.mesh.positions.push(at);
+                    self.skin.push(held);
+                    for morph in &mut self.morphs {
+                        morph.delta.push([0.0; 3]);
+                    }
+                    for (&m, d) in morphs.iter().zip(&deltas) {
+                        self.morphs[m].delta[next as usize] = *d;
+                    }
                     self.colours
                         .push([0, 1, 2].map(|k| (encoded(colour[k]) * 255.0).round() as u8));
                 }
                 ids.push(id);
             }
-            let flip = skinned.is_none() && mirrors(&world);
+            let flip = mirrors(&placed.into);
             let corners: Vec<[u32; 3]> = match mode {
                 Mode::Triangles => indices
                     .as_chunks::<3>()
@@ -275,10 +339,17 @@ impl<'a> Reader<'a> {
                     .collect(),
             };
             for t in corners {
+                let uv = t.map(|i| {
+                    uvs.as_ref()
+                        .map_or([0.0; 2], |uv| uv[i as usize].map(f64::from))
+                });
                 let [a, b, c] = t.map(|i| ids[i as usize]);
                 if a != b && b != c && c != a {
-                    let t = if flip { [a, c, b] } else { [a, b, c] };
-                    self.triangles.push((t, part));
+                    self.triangles.push(if flip {
+                        ([a, c, b], part, flipped(&uv))
+                    } else {
+                        ([a, b, c], part, uv)
+                    });
                 }
             }
         }
@@ -288,12 +359,13 @@ impl<'a> Reader<'a> {
     fn label(&mut self) {
         let mut labels: Vec<Option<u16>> = vec![None; self.mesh.positions.len()];
         let mut copies: HashMap<(u32, u16), u32> = HashMap::new();
-        for (t, part) in &mut self.triangles {
+        for (t, part, uv) in &mut self.triangles {
             if let Some(free) = t
                 .iter()
                 .position(|&i| labels[i as usize].is_none_or(|l| l == *part))
             {
                 t.rotate_left(free);
+                uv.rotate_left(free);
             }
             let first = t[0] as usize;
             match labels[first] {
@@ -302,6 +374,10 @@ impl<'a> Reader<'a> {
                     t[0] = *copies.entry((t[0], *part)).or_insert_with(|| {
                         self.mesh.positions.push(self.mesh.positions[first]);
                         self.colours.push(self.colours[first]);
+                        self.skin.push(self.skin[first].clone());
+                        for morph in &mut self.morphs {
+                            morph.delta.push(morph.delta[first]);
+                        }
                         labels.push(Some(*part));
                         labels.len() as u32 - 1
                     });
@@ -309,14 +385,26 @@ impl<'a> Reader<'a> {
                 Some(_) => {}
             }
         }
-        for (t, part) in &self.triangles {
+        for (t, part, _) in &self.triangles {
             for &i in t {
                 labels[i as usize].get_or_insert(*part);
             }
         }
         self.mesh.labels = labels.into_iter().map(Option::unwrap_or_default).collect();
-        self.mesh.triangles = self.triangles.iter().map(|(t, _)| *t).collect();
+        self.mesh.triangles = self.triangles.iter().map(|(t, ..)| *t).collect();
+        if self.mapped {
+            self.mesh.uvs = self.triangles.iter().map(|(_, _, uv)| *uv).collect();
+        } else {
+            self.mesh.textures.clear();
+        }
     }
+}
+
+fn shifted(uv: [f32; 2], by: &gltf::texture::TextureTransform<'_>) -> [f32; 2] {
+    let (sin, cos) = by.rotation().sin_cos();
+    let [u, v] = [0, 1].map(|k| uv[k] * by.scale()[k]);
+    let [x, y] = by.offset();
+    [cos * u + sin * v + x, cos * v - sin * u + y]
 }
 
 fn sample(image: &image::RgbaImage, uv: [f32; 2], s: WrappingMode, t: WrappingMode) -> [u8; 4] {
@@ -339,10 +427,21 @@ fn sample(image: &image::RgbaImage, uv: [f32; 2], s: WrappingMode, t: WrappingMo
 
 pub fn read_glb(bytes: &[u8]) -> Result<Imported> {
     let file = gltf::Gltf::from_slice(bytes).context("not a readable GLB")?;
+    let blob = file.blob.as_deref().unwrap_or_default();
+    let scene = file
+        .default_scene()
+        .or_else(|| file.scenes().next())
+        .ok_or_else(|| anyhow!("the GLB has no scene"))?;
+    let tree = Tree::of(&file, &scene);
     let mut reader = Reader {
-        blob: file.blob.as_deref().unwrap_or_default(),
-        worlds: HashMap::new(),
-        order: Vec::new(),
+        blob,
+        skeleton: Skeleton::read(&file, &tree, blob),
+        tree,
+        skin: Vec::new(),
+        morphs: Vec::new(),
+        morph_of: HashMap::new(),
+        textures: HashMap::new(),
+        mapped: false,
         images: HashMap::new(),
         mesh: Mesh::default(),
         surfaces: Vec::new(),
@@ -351,30 +450,33 @@ pub fn read_glb(bytes: &[u8]) -> Result<Imported> {
         triangles: Vec::new(),
         unread: Vec::new(),
     };
-    let scene = file
-        .default_scene()
-        .or_else(|| file.scenes().next())
-        .ok_or_else(|| anyhow!("the GLB has no scene"))?;
-    for node in scene.nodes() {
-        reader.walk(node, &IDENTITY);
-    }
-    if file.animations().next().is_some() {
-        reader.note("clips");
-    }
     let nodes: Vec<_> = file.nodes().collect();
-    for index in reader.order.clone() {
+    for index in reader.tree.drawn.clone() {
         reader.node(nodes[index].clone())?;
     }
     reader.label();
     if reader.mesh.triangles.is_empty() {
         bail!("the GLB has no triangles held in the file");
     }
+    if reader.skeleton.uneven {
+        reader.note("joint scales");
+    }
+    let morph_of = std::mem::take(&mut reader.morph_of);
+    for what in reader.skeleton.clips(&file, blob, &morph_of)? {
+        reader.note(what);
+    }
     if reader.painted {
         reader.mesh.vertex_colours = reader.colours;
+    }
+    let mut rig = std::mem::take(&mut reader.skeleton.rig);
+    if !rig.is_empty() {
+        rig.morphs = reader.morphs;
+        rig.skin = Some(reader.skin);
     }
     Ok(Imported {
         mesh: reader.mesh,
         surfaces: reader.surfaces,
+        rig,
         unread: reader.unread,
     })
 }

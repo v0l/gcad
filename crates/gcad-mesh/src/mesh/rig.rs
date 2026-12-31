@@ -6,6 +6,7 @@ pub type Quat = [f64; 4];
 
 pub const IDENTITY_QUAT: Quat = [0.0, 0.0, 0.0, 1.0];
 pub const MAX_INFLUENCES: usize = 4;
+pub const DEFAULT_FPS: f64 = 24.0;
 
 pub type Weights = Vec<Vec<(usize, f64)>>;
 pub type Pose = HashMap<usize, Quat>;
@@ -34,11 +35,19 @@ pub struct MoveKey {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct MorphKey {
+    pub t: f64,
+    pub morph: usize,
+    pub weight: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
     pub name: String,
     pub fps: f64,
     pub keys: Vec<Key>,
     pub moves: Vec<MoveKey>,
+    pub morphs: Vec<MorphKey>,
 }
 
 impl Clip {
@@ -47,7 +56,14 @@ impl Clip {
             .iter()
             .map(|k| k.t)
             .chain(self.moves.iter().map(|k| k.t))
+            .chain(self.morphs.iter().map(|k| k.t))
             .fold(0.0, f64::max)
+    }
+
+    pub fn morph_keys(&self, morph: usize) -> Vec<&MorphKey> {
+        let mut keys: Vec<&MorphKey> = self.morphs.iter().filter(|k| k.morph == morph).collect();
+        keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+        keys
     }
 
     pub fn bone_moves(&self, bone: usize) -> Vec<&MoveKey> {
@@ -73,9 +89,17 @@ pub struct Corrective {
     pub delta: Vec<P3>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Morph {
+    pub name: String,
+    pub weight: f64,
+    pub delta: Vec<P3>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rig {
     pub correctives: Vec<Corrective>,
+    pub morphs: Vec<Morph>,
     pub bones: Vec<Bone>,
     pub skin: Option<Weights>,
     pub pose: Pose,
@@ -105,6 +129,21 @@ impl Xf {
             t: self.apply(inner.t),
         }
     }
+}
+
+pub fn quat_mul(a: Quat, b: Quat) -> Quat {
+    let [ax, ay, az, aw] = a;
+    let [bx, by, bz, bw] = b;
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
+pub fn conjugate(q: Quat) -> Quat {
+    [-q[0], -q[1], -q[2], q[3]]
 }
 
 pub fn quat_axis_angle(axis: P3, degrees: f64) -> Result<Quat> {
@@ -337,6 +376,178 @@ impl Rig {
     pub fn is_posed(&self) -> bool {
         self.pose.values().any(|q| *q != IDENTITY_QUAT)
             || self.moved.values().any(|m| *m != [0.0; 3])
+            || self.morphs.iter().any(|m| m.weight != 0.0)
+    }
+
+    pub fn at(&self, clip: usize, t: f64) -> Rig {
+        let mut out = self.clone();
+        out.pose = self.sample(clip, t);
+        out.moved = self.sample_moves(clip, t);
+        for (morph, weight) in out.morphs.iter_mut().zip(self.sample_morphs(clip, t)) {
+            morph.weight = weight;
+        }
+        out
+    }
+
+    pub fn has_targets(&self) -> bool {
+        !self.correctives.is_empty() || !self.morphs.is_empty()
+    }
+
+    pub fn targets(&self) -> impl Iterator<Item = (&str, &Vec<P3>)> {
+        self.correctives
+            .iter()
+            .map(|c| (c.name.as_str(), &c.delta))
+            .chain(self.morphs.iter().map(|m| (m.name.as_str(), &m.delta)))
+    }
+
+    pub fn deltas_mut(&mut self) -> impl Iterator<Item = &mut Vec<P3>> {
+        self.correctives
+            .iter_mut()
+            .map(|c| &mut c.delta)
+            .chain(self.morphs.iter_mut().map(|m| &mut m.delta))
+    }
+
+    pub fn target_weights(&self, pose: &Pose) -> Vec<f64> {
+        let mut out = self.corrective_weights(pose);
+        out.extend(self.morphs.iter().map(|m| m.weight));
+        out
+    }
+
+    pub fn target_track(&self, clip: usize) -> Vec<(f64, Vec<f64>)> {
+        let data = &self.clips[clip];
+        let mut times: Vec<f64> = data.morphs.iter().map(|k| k.t).collect();
+        if !self.correctives.is_empty() {
+            let duration = data.duration();
+            let frames = (duration * data.fps).ceil() as usize;
+            times.extend(
+                (0..=frames)
+                    .map(|k| k as f64 / data.fps)
+                    .filter(|t| *t < duration - 1.0e-9),
+            );
+            times.push(duration);
+            times.extend(data.keys.iter().map(|k| k.t));
+        }
+        times.sort_by(f64::total_cmp);
+        times.dedup_by(|a, b| (*a - *b).abs() < 1.0e-9);
+        times
+            .into_iter()
+            .map(|t| {
+                let mut weights = self.corrective_weights(&self.sample(clip, t));
+                weights.extend(self.sample_morphs(clip, t));
+                (t, weights)
+            })
+            .collect()
+    }
+
+    pub fn rebind(&mut self, from: &Mesh, to: &Mesh) {
+        if !self.skin_fits(from) || from.triangles == to.triangles {
+            return;
+        }
+        let surface = super::grid::Surface::new(from);
+        let blends: Vec<Vec<(usize, f64)>> =
+            super::sdf::collect_indexed(to.positions.len(), |i| {
+                let p = to.positions[i];
+                if from.positions.get(i) == Some(&p) {
+                    return vec![(i, 1.0)];
+                }
+                let Some(hit) = surface.closest(p) else {
+                    return Vec::new();
+                };
+                let t = from.triangles[hit.triangle as usize];
+                let [a, b, c] = from.corners(t);
+                let w = super::bake::weights_in(hit.point, a, b, c);
+                (0..3).map(|k| (t[k] as usize, w[k])).collect()
+            });
+        if let Some(skin) = &mut self.skin {
+            *skin = blends
+                .iter()
+                .map(|blend| {
+                    let mut sums: Vec<(usize, f64)> = Vec::new();
+                    for &(vertex, share) in blend {
+                        for &(bone, w) in &skin[vertex] {
+                            match sums.iter_mut().find(|(b, _)| *b == bone) {
+                                Some((_, sum)) => *sum += w * share,
+                                None => sums.push((bone, w * share)),
+                            }
+                        }
+                    }
+                    trim(sums)
+                })
+                .collect();
+        }
+        for delta in self.deltas_mut() {
+            if delta.len() == from.positions.len() {
+                *delta = blends
+                    .iter()
+                    .map(|blend| {
+                        blend
+                            .iter()
+                            .fold([0.0; 3], |sum, &(i, w)| add(sum, scale(delta[i], w)))
+                    })
+                    .collect();
+            }
+        }
+    }
+
+    pub fn mirror_skin(&mut self, vertices: usize, axis: usize) {
+        let partner: Vec<usize> = self
+            .bones
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                crate::interp::mirrored_name(&b.name, axis)
+                    .and_then(|name| self.bone_index(&name))
+                    .unwrap_or(i)
+            })
+            .collect();
+        if let Some(skin) = self.skin.as_mut().filter(|s| s.len() == vertices) {
+            let copy: Weights = skin
+                .iter()
+                .map(|w| w.iter().map(|&(b, w)| (partner[b], w)).collect())
+                .collect();
+            skin.extend(copy);
+        }
+        for delta in self.deltas_mut().filter(|d| d.len() == vertices) {
+            let copy: Vec<P3> = delta
+                .iter()
+                .map(|d| {
+                    let mut d = *d;
+                    d[axis] = -d[axis];
+                    d
+                })
+                .collect();
+            delta.extend(copy);
+        }
+    }
+
+    pub fn transform(&mut self, f: impl Fn(P3) -> P3, turn: Quat) {
+        let origin = f([0.0; 3]);
+        let linear = |v: P3| sub(f(v), origin);
+        let turned = |q: Quat| quat_mul(quat_mul(turn, q), conjugate(turn));
+        let spin = quat_matrix(turn);
+        for bone in &mut self.bones {
+            bone.head = f(bone.head);
+            bone.tail = f(bone.tail);
+        }
+        for delta in self.deltas_mut() {
+            delta.iter_mut().for_each(|d| *d = linear(*d));
+        }
+        for corrective in &mut self.correctives {
+            corrective.axis = super::apply(&spin, corrective.axis);
+        }
+        for twist in &mut self.twists {
+            twist.axis = super::apply(&spin, twist.axis);
+        }
+        self.pose.values_mut().for_each(|q| *q = turned(*q));
+        self.moved.values_mut().for_each(|m| *m = linear(*m));
+        for clip in &mut self.clips {
+            clip.keys
+                .iter_mut()
+                .for_each(|k| k.rotation = turned(k.rotation));
+            clip.moves
+                .iter_mut()
+                .for_each(|k| k.offset = linear(k.offset));
+        }
     }
 
     pub fn local_offset(&self, bone: usize) -> P3 {
@@ -410,11 +621,11 @@ impl Rig {
 
     pub fn corrected(&self, mesh: &Mesh, pose: &Pose) -> Mesh {
         let mut out = mesh.clone();
-        for (c, w) in self.correctives.iter().zip(self.corrective_weights(pose)) {
-            if w == 0.0 || c.delta.len() != out.positions.len() {
+        for ((_, delta), w) in self.targets().zip(self.target_weights(pose)) {
+            if w == 0.0 || delta.len() != out.positions.len() {
                 continue;
             }
-            for (p, d) in out.positions.iter_mut().zip(&c.delta) {
+            for (p, d) in out.positions.iter_mut().zip(delta) {
                 *p = add(*p, scale(*d, w));
             }
         }
@@ -430,11 +641,7 @@ impl Rig {
             return mesh.clone();
         };
         let xf = self.skin_transforms(pose);
-        let mut out = if self.correctives.is_empty() {
-            mesh.clone()
-        } else {
-            self.corrected(mesh, pose)
-        };
+        let mut out = self.corrected(mesh, pose);
         if self.dq > 0.0 {
             out.positions = super::skin_dq::pose_positions(&out.positions, skin, &xf, self.dq);
             return out;
@@ -491,6 +698,29 @@ impl Rig {
             moved.insert(bone, m);
         }
         moved
+    }
+
+    pub fn sample_morphs(&self, clip: usize, t: f64) -> Vec<f64> {
+        let clip = &self.clips[clip];
+        self.morphs
+            .iter()
+            .enumerate()
+            .map(|(i, morph)| {
+                let keys = clip.morph_keys(i);
+                let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
+                    return morph.weight;
+                };
+                if t <= first.t {
+                    first.weight
+                } else if t >= last.t {
+                    last.weight
+                } else {
+                    let next = keys.partition_point(|k| k.t <= t);
+                    let (a, b) = (keys[next - 1], keys[next]);
+                    a.weight + (b.weight - a.weight) * (t - a.t) / (b.t - a.t)
+                }
+            })
+            .collect()
     }
 
     pub fn ensure_skin(&mut self, vertices: usize) -> &mut Weights {
@@ -590,12 +820,15 @@ impl Rig {
                 n(c.to)
             ));
         }
+        for m in &self.morphs {
+            out.push_str(&format!("morph {} at {}\n", m.name, n(m.weight)));
+        }
         for c in &self.clips {
             out.push_str(&format!(
                 "clip {} at {} fps, {} key(s), {} s\n",
                 c.name,
                 n(c.fps),
-                c.keys.len(),
+                c.keys.len() + c.moves.len() + c.morphs.len(),
                 n(c.duration())
             ));
         }

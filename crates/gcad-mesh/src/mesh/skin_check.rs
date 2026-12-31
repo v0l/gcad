@@ -127,9 +127,7 @@ pub fn poses(rig: &Rig) -> Vec<(String, Rig)> {
         times.extend(mids);
         times.sort_by(f64::total_cmp);
         for t in times {
-            let mut posed = rig.clone();
-            posed.pose = rig.sample(c, t);
-            posed.moved = rig.sample_moves(c, t);
+            let posed = rig.at(c, t);
             out.push((
                 format!("{} t={}", clip.name, (t * 1000.0).round() / 1000.0),
                 posed,
@@ -443,6 +441,7 @@ mod tests {
                     },
                 ],
                 moves: Vec::new(),
+                morphs: Vec::new(),
             }],
             ..Default::default()
         }
