@@ -1,6 +1,6 @@
 # Refactor baseline
 
-Recorded on master f541e8e (hashes refreshed on d7dbcb1, which changed the two skin examples) before the #278 crate split. Every stage must reproduce
+First recorded on master f541e8e before the #278 crate split; hashes last refreshed for #4541 on 19b136c plus the repeatable hole filling fix. Every stage must reproduce
 `hashes.txt`, `hashes-game-assets.txt` and `tests.txt`.
 
 ```
@@ -21,7 +21,6 @@ normalised away. Two runs of each binary gave identical files.
 
 `hashes-game-assets.txt` is recorded after `sh tools/game-assets.sh prepare-fixtures`: about 30
 `.gasset` files read weight and face files it writes under `target/`, and fail without them.
-The binary built from f541e8e gives the same hashes for all of them.
 
 `tests/revision.rs` commits to a scratch repository and fails when git signs commits
 and cannot prompt; run the suite with `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign

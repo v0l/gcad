@@ -2236,7 +2236,6 @@ fn run(cli: Cli) -> Result<()> {
             );
             Ok(())
         }
-        #[cfg(feature = "game-assets")]
         Command::Check { file, .. } if file.to_ascii_lowercase().ends_with(".ifc") => {
             let text = std::fs::read_to_string(&file)?;
             let ifc = gcad_brep::ifc_read::Ifc::parse(&text)?;
@@ -2251,6 +2250,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("every opening voids a host");
             Ok(())
         }
+        #[cfg(feature = "game-assets")]
         Command::Check { file, time, .. } if file.to_ascii_lowercase().ends_with(".gasset") => {
             let start = std::time::Instant::now();
             let asset = gcad::asset::author::load(std::path::Path::new(&file), &vars)?;
