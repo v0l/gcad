@@ -100,7 +100,8 @@ impl Model {
         soft: Option<f64>,
         metal: Option<(f64, f64)>,
     ) -> Result<String> {
-        self.scene.colour_mesh_part(part, colour, gloss, soft, metal)
+        self.scene
+            .colour_mesh_part(part, colour, gloss, soft, metal)
     }
 
     pub(crate) fn op_mesh_pose(&mut self, line: &Line) -> Result<String> {
@@ -250,7 +251,9 @@ impl Model {
                 mesh.vertex_colours = file.colours.unwrap_or_default();
                 mesh
             }
-            other => bail!("`import ... mesh` reads .glb, .obj, .stl and .ply files, not `.{other}`"),
+            other => {
+                bail!("`import ... mesh` reads .glb, .obj, .stl and .ply files, not `.{other}`")
+            }
         };
         if mesh.parts == ["mesh"] {
             mesh.parts = vec![label_of(line)];
