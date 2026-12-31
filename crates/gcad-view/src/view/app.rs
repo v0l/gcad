@@ -4919,8 +4919,16 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn only_app() -> std::sync::MutexGuard<'static, ()> {
+        crate::progress::SERIAL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn an_imported_glb_shows_its_image_and_glow_traced_or_not() {
+        let _only = only_app();
         use crate::mesh::texture::{Alpha, Map, Maps, Texture};
         let picture = |pixel: [u8; 4]| {
             let mut png = std::io::Cursor::new(Vec::new());
@@ -5017,6 +5025,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn header_and_panels_fit_a_long_path_and_a_narrow_window() {
+        let _only = only_app();
         use egui_kittest::kittest::Queryable as _;
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let dir = std::env::temp_dir()
@@ -5132,6 +5141,7 @@ mod tests {
     #[cfg(all(feature = "game-assets", not(target_arch = "wasm32")))]
     #[test]
     fn game_asset_opens_and_switches_in_existing_app() {
+        let _only = only_app();
         use egui_kittest::kittest::Queryable as _;
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let asset =
@@ -5289,6 +5299,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn dragging_the_weight_brush_adds_a_skin_line_and_recolours_the_mesh() {
+        let _only = only_app();
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         let dir = root.join(format!("target/weights-brush-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -5470,9 +5481,7 @@ mod tests {
         )
         .expect("spec");
         let _ = std::fs::remove_file(crate::sim::result_path(&spec));
-        let _serial = crate::progress::SERIAL
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let _serial = only_app();
         let watched = Arc::new(Mutex::new(super::SimProgress::default()));
         let into = watched.clone();
         // Observe this simulation (and carried worker contexts), not concurrent
