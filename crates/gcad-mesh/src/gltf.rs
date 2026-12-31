@@ -118,10 +118,12 @@ pub(crate) fn y_up(p: P3) -> P3 {
     [p[0], p[2], -p[1]]
 }
 
+#[cfg(feature = "glb-read")]
 pub(crate) fn z_up(p: P3) -> P3 {
     [p[0], -p[2], p[1]]
 }
 
+#[cfg(feature = "glb-read")]
 pub(crate) fn encoded(c: f64) -> f64 {
     if c <= 0.003_130_8 {
         c * 12.92
