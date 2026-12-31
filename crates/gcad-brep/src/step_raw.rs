@@ -82,6 +82,20 @@ fn numbers(text: &str) -> Vec<f64> {
         .collect()
 }
 
+fn predefined(name: &str) -> Option<[f64; 3]> {
+    Some(match name {
+        "red" => [1.0, 0.0, 0.0],
+        "green" => [0.0, 1.0, 0.0],
+        "blue" => [0.0, 0.0, 1.0],
+        "yellow" => [1.0, 1.0, 0.0],
+        "magenta" => [1.0, 0.0, 1.0],
+        "cyan" => [0.0, 1.0, 1.0],
+        "black" => [0.0, 0.0, 0.0],
+        "white" => [1.0, 1.0, 1.0],
+        _ => return None,
+    })
+}
+
 fn strings(text: &str) -> Vec<String> {
     text.split('\'')
         .skip(1)
@@ -118,6 +132,87 @@ impl Raw {
 
     fn record(&self, id: u64) -> Option<&str> {
         self.records.get(&id).map(String::as_str)
+    }
+
+    pub(crate) fn label(&self, id: u64) -> String {
+        self.record(id)
+            .and_then(|r| strings(r).into_iter().next())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn colours(&self) -> HashMap<u64, [f64; 3]> {
+        let mut styled: Vec<(u64, u64, [f64; 3])> = self
+            .records
+            .iter()
+            .filter_map(|(id, record)| {
+                let mut found = refs(args_of(record, "STYLED_ITEM")?);
+                if !record.starts_with("STYLED_ITEM(") {
+                    return None;
+                }
+                let item = found.pop()?;
+                Some((*id, item, self.colour_under(found)?))
+            })
+            .collect();
+        styled.sort_by_key(|(id, ..)| *id);
+        styled
+            .into_iter()
+            .map(|(_, item, colour)| (item, colour))
+            .collect()
+    }
+
+    fn colour_under(&self, mut open: Vec<u64>) -> Option<[f64; 3]> {
+        let mut seen = std::collections::HashSet::new();
+        while let Some(id) = open.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(record) = self.record(id) else {
+                continue;
+            };
+            if let Some(args) = args_of(record, "COLOUR_RGB") {
+                let values = numbers(args.rsplit('\'').next()?);
+                return values.last_chunk::<3>().copied();
+            }
+            if let Some(args) = args_of(record, "DRAUGHTING_PRE_DEFINED_COLOUR") {
+                return predefined(&strings(args).into_iter().next()?);
+            }
+            open.extend(refs(record));
+        }
+        None
+    }
+
+    pub(crate) fn colour_of_solid(
+        &self,
+        solid: u64,
+        colours: &HashMap<u64, [f64; 3]>,
+    ) -> Option<[f64; 3]> {
+        let mut open = vec![solid];
+        let mut tally: Vec<([f64; 3], usize)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while let Some(id) = open.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(colour) = colours.get(&id) {
+                if id == solid {
+                    return Some(*colour);
+                }
+                match tally.iter_mut().find(|(c, _)| c == colour) {
+                    Some((_, count)) => *count += 1,
+                    None => tally.push((*colour, 1)),
+                }
+                continue;
+            }
+            let kind = self.kind(id);
+            if id == solid || kind.ends_with("SHELL") || kind.ends_with("SURFACE_MODEL") {
+                open.extend(self.record(id).map(refs).unwrap_or_default());
+            }
+        }
+        tally
+            .into_iter()
+            .rev()
+            .max_by_key(|(_, count)| *count)
+            .map(|(colour, _)| colour)
     }
 
     fn length_unit(&self, id: u64) -> Option<f64> {

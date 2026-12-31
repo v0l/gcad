@@ -35,7 +35,13 @@ pub fn export_coloured(parts: &[(&Solid, Option<Colour>)], path: &str) -> Result
         .unwrap_or_default()
         .to_ascii_lowercase();
     match extension.as_str() {
-        "step" | "stp" => std::fs::write(path, step_text(parts))?,
+        "step" | "stp" => {
+            let unnamed: Vec<(String, &Solid, Option<Colour>)> = parts
+                .iter()
+                .map(|(solid, colour)| (String::new(), *solid, *colour))
+                .collect();
+            std::fs::write(path, step_text(&unnamed, ""))?
+        }
         "stl" => write(
             &merged_mesh(parts),
             &mut std::fs::File::create(path)?,
@@ -58,22 +64,49 @@ pub fn export_coloured(parts: &[(&Solid, Option<Colour>)], path: &str) -> Result
     Ok(())
 }
 
-fn step_text(parts: &[(&Solid, Option<Colour>)]) -> String {
+fn step_text(parts: &[(String, &Solid, Option<Colour>)], product: &str) -> String {
     let header = StepHeaderDescriptor {
         organization_system: "gcad".to_string(),
         ..Default::default()
     };
-    let tidied: Vec<Solid> = parts.iter().map(|(solid, _)| even_leaders(solid)).collect();
+    let tidied: Vec<Solid> = parts
+        .iter()
+        .map(|(_, solid, _)| even_leaders(solid))
+        .collect();
     let compressed: Vec<_> = tidied.iter().map(|solid| solid.compress()).collect();
     let step = CompleteStepDisplay::new(
         compressed.iter().collect::<StepModels<'_, _, _, _>>(),
         header,
     )
     .to_string();
-    if parts.iter().all(|(_, colour)| colour.is_none()) {
+    let step = with_names(&step, parts, product);
+    if parts.iter().all(|(_, _, colour)| colour.is_none()) {
         return step;
     }
     with_colours(&step, parts)
+}
+
+fn with_names(step: &str, parts: &[(String, &Solid, Option<Colour>)], product: &str) -> String {
+    let breps = solid_reps(step);
+    if breps.len() != parts.len() {
+        return step.to_string();
+    }
+    let product = quoted(product);
+    let lines: Vec<String> = step
+        .lines()
+        .map(|line| {
+            if let Some(at) = entity_id(line).and_then(|id| breps.iter().position(|b| *b == id)) {
+                line.replacen("('',", &format!("('{}',", quoted(&parts[at].0)), 1)
+            } else {
+                line.replacen(
+                    "= PRODUCT('','',",
+                    &format!("= PRODUCT('{product}','{product}',"),
+                    1,
+                )
+            }
+        })
+        .collect();
+    lines.join("\n") + "\n"
 }
 
 pub struct Instance<'a> {
@@ -99,9 +132,10 @@ pub fn assembly(model: &crate::model::Model) -> (Vec<Product>, Vec<Instance<'_>>
             .get(&name)
             .copied()
             .unwrap_or_else(Matrix4::identity);
+        let colour = model.colours.get(&name).copied();
         let known = products
             .iter()
-            .position(|(s, _)| source.is_some() && *s == source);
+            .position(|(s, p)| source.is_some() && *s == source && p.colour == colour);
         let product = match known {
             Some(index) => index,
             None => {
@@ -112,6 +146,12 @@ pub fn assembly(model: &crate::model::Model) -> (Vec<Product>, Vec<Instance<'_>>
                 let label = source
                     .as_ref()
                     .map(|s| {
+                        let from_step = s.file.extension().is_some_and(|e| {
+                            e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp")
+                        });
+                        if from_step {
+                            return s.body.clone();
+                        }
                         let stem = crate::model::file_title(&s.file);
                         if s.body == "main" {
                             stem
@@ -125,7 +165,7 @@ pub fn assembly(model: &crate::model::Model) -> (Vec<Product>, Vec<Instance<'_>>
                     Product {
                         name: label,
                         solid: local,
-                        colour: model.colours.get(&name).copied(),
+                        colour,
                     },
                 ));
                 products.len() - 1
@@ -387,6 +427,15 @@ pub fn export_model(model: &crate::model::Model, file: &std::path::Path, path: &
         std::fs::write(path, three_mf(&model.named_parts()))?;
         return Ok(());
     }
+    if step.ends_with(".step") || step.ends_with(".stp") {
+        let parts = model.named_parts();
+        let product = match parts.as_slice() {
+            [(only, ..)] if only != "main" => only.as_str(),
+            _ => name,
+        };
+        std::fs::write(path, step_text(&parts, product))?;
+        return Ok(());
+    }
     export_coloured(&model.parts(), path)
 }
 
@@ -395,9 +444,11 @@ fn quoted(text: &str) -> String {
 }
 
 pub fn assembly_step(name: &str, products: &[Product], instances: &[Instance<'_>]) -> String {
-    let parts: Vec<(&Solid, Option<Colour>)> =
-        products.iter().map(|p| (&p.solid, p.colour)).collect();
-    let step = step_text(&parts);
+    let parts: Vec<(String, &Solid, Option<Colour>)> = products
+        .iter()
+        .map(|p| (p.name.clone(), &p.solid, p.colour))
+        .collect();
+    let step = step_text(&parts, "");
     let breps = solid_reps(&step);
     let find = |kind: &str| {
         step.lines()
@@ -613,7 +664,7 @@ fn solid_reps(step: &str) -> Vec<usize> {
         .collect()
 }
 
-fn with_colours(step: &str, parts: &[(&Solid, Option<Colour>)]) -> String {
+fn with_colours(step: &str, parts: &[(String, &Solid, Option<Colour>)]) -> String {
     let breps = solid_reps(step);
     let context = step
         .lines()
@@ -627,12 +678,12 @@ fn with_colours(step: &str, parts: &[(&Solid, Option<Colour>)]) -> String {
     let mut next = step.lines().filter_map(entity_id).max().unwrap_or(0) + 1;
     let mut added = String::new();
     let mut styled = Vec::new();
-    for (brep, (_, colour)) in breps.iter().zip(parts) {
+    for (brep, (_, _, colour)) in breps.iter().zip(parts) {
         let Some([r, g, b]) = colour else { continue };
         let id = next;
         let _ = writeln!(
             added,
-            "#{} = COLOUR_RGB('', {r:.4}, {g:.4}, {b:.4});\n\
+            "#{} = COLOUR_RGB('', {r:.6}, {g:.6}, {b:.6});\n\
              #{} = FILL_AREA_STYLE_COLOUR('', #{});\n\
              #{} = FILL_AREA_STYLE('', (#{}));\n\
              #{} = SURFACE_STYLE_FILL_AREA(#{});\n\
