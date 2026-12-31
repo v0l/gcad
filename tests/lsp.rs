@@ -1,6 +1,10 @@
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -13,7 +17,7 @@ struct Client {
 
 impl Client {
     fn start() -> Client {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_gcad"))
+        let mut child = sandboxed(env!("CARGO_BIN_EXE_gcad"))
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

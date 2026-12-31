@@ -1,6 +1,9 @@
 mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
 use common::*;
+use sandbox::sandboxed;
 use gcad::model::Model;
 use gcad_cloud::Cloud;
 use std::sync::Arc;
@@ -126,7 +129,7 @@ fn scratch(name: &str) -> String {
 }
 
 fn inspect(args: &[&str]) -> std::process::Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .arg("inspect")
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))

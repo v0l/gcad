@@ -1,6 +1,9 @@
 mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
 use common::*;
+use sandbox::sandboxed;
 use gcad::model::Model;
 
 const T: f64 = 300.0;
@@ -112,7 +115,7 @@ fn house_files(test: &str, extra: &[(&str, &str)]) -> std::path::PathBuf {
 }
 
 fn gcad(dir: &std::path::Path, args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .current_dir(dir)
         .args(args)
         .output()

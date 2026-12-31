@@ -1,3 +1,7 @@
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 use gcad::calc::bearing;
 
 fn near(actual: f64, expected: f64, tolerance: f64) {
@@ -79,7 +83,7 @@ fn sizes_without_catalogue_shoulders_are_estimated_from_din_5418() {
 }
 
 fn gcad_text(name: &str) -> String {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["calc", "bearing", name])
         .output()
         .expect("runs");
@@ -88,7 +92,7 @@ fn gcad_text(name: &str) -> String {
 
 #[test]
 fn formulas_say_which_shoulders_are_estimates() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["calc", "bearing", "6205", "--formulas"])
         .output()
         .expect("runs");

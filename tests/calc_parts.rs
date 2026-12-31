@@ -1,9 +1,12 @@
-use gcad::calc::{bearing, parts};
-
 mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use gcad::calc::{bearing, parts};
+use sandbox::sandboxed;
 
 fn gcad(args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(args)
         .output()
         .expect("runs");

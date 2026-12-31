@@ -1,3 +1,7 @@
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 use gcad::calc::{fit, materials, thread};
 
 fn near(actual: f64, expected: f64, tolerance: f64) {
@@ -8,7 +12,7 @@ fn near(actual: f64, expected: f64, tolerance: f64) {
 }
 
 fn gcad(args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(args)
         .output()
         .expect("runs");

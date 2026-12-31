@@ -1,3 +1,7 @@
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 use std::path::PathBuf;
 
 fn skill() -> PathBuf {
@@ -59,7 +63,7 @@ fn every_gcad_block_in_the_references_passes_check() {
                 (Some(lines), "```") => {
                     let path = scratch.join(format!("block{checked}.gcad"));
                     std::fs::write(&path, lines.join("\n") + "\n").expect("write block");
-                    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+                    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
                         .arg("check")
                         .arg(&path)
                         .output()

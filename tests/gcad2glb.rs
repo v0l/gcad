@@ -1,3 +1,7 @@
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 use gcad::export::glb_of;
 use gcad::model::run;
 use gcad::parse::parse_program;
@@ -148,7 +152,7 @@ fn export_tris_flag_matches_gcad2glb() {
     let spec = dir.join("budget.gcad");
     std::fs::write(&spec, SCULPT).expect("writes");
     let (a, b) = (dir.join("budget-a.glb"), dir.join("budget-b.glb"));
-    let gcad = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let gcad = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args([
             "export",
             spec.to_str().unwrap(),
@@ -164,7 +168,7 @@ fn export_tris_flag_matches_gcad2glb() {
         String::from_utf8_lossy(&gcad.stderr)
     );
     let tool = gcad2glb_tool();
-    let glb = std::process::Command::new(&tool)
+    let glb = sandboxed(&tool)
         .args([
             "--tris",
             "3000",
@@ -236,7 +240,7 @@ fn built_gcad2glb(dir: &str, flags: &[&str]) -> std::path::PathBuf {
 }
 
 fn gcad2glb_of(tool: &std::path::Path, spec: &str, out: &std::path::Path) -> std::process::Output {
-    std::process::Command::new(tool)
+    sandboxed(tool)
         .args([spec, out.to_str().unwrap()])
         .output()
         .expect("runs gcad2glb")
@@ -251,7 +255,7 @@ fn gcad2glb_writes_solids_and_meshes_like_export() {
         env!("CARGO_MANIFEST_DIR")
     );
     let (a, b) = (dir.join("mixed-a.glb"), dir.join("mixed-b.glb"));
-    let gcad = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let gcad = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["export", &spec, a.to_str().unwrap()])
         .output()
         .expect("runs gcad");
@@ -323,7 +327,7 @@ fn export_and_gcad2glb_write_the_same_bytes_for_a_bake_and_lod() {
     let spec = dir.join("baked.gcad");
     std::fs::write(&spec, BAKED).expect("writes");
     let (a, b) = (dir.join("baked-a.glb"), dir.join("baked-b.glb"));
-    let gcad = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let gcad = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["export", spec.to_str().unwrap(), a.to_str().unwrap()])
         .output()
         .expect("runs gcad");
@@ -332,7 +336,7 @@ fn export_and_gcad2glb_write_the_same_bytes_for_a_bake_and_lod() {
         "{}",
         String::from_utf8_lossy(&gcad.stderr)
     );
-    let glb = std::process::Command::new(gcad2glb_tool())
+    let glb = sandboxed(gcad2glb_tool())
         .args([spec.to_str().unwrap(), b.to_str().unwrap()])
         .output()
         .expect("runs gcad2glb");
@@ -360,7 +364,7 @@ fn export_height_flag_matches_gcad2glb_and_the_library() {
     );
     let (a, b) = (dir.join("height-a.glb"), dir.join("height-b.glb"));
     let flags = ["--height", "1", "--centre"];
-    let gcad = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let gcad = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["export", &spec, a.to_str().unwrap()])
         .args(flags)
         .output()
@@ -370,7 +374,7 @@ fn export_height_flag_matches_gcad2glb_and_the_library() {
         "{}",
         String::from_utf8_lossy(&gcad.stderr)
     );
-    let glb = std::process::Command::new(gcad2glb_tool())
+    let glb = sandboxed(gcad2glb_tool())
         .args(flags)
         .args([spec.as_str(), b.to_str().unwrap()])
         .output()
@@ -403,7 +407,7 @@ fn flat_solids_match_export_through_the_tool_and_the_library() {
     std::fs::write(&spec, COIN).expect("writes");
     let (a, b) = (dir.join("flat-coin-a.glb"), dir.join("flat-coin-b.glb"));
     let flags = ["--height", "1", "--centre"];
-    let gcad = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let gcad = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["export", spec.to_str().unwrap(), a.to_str().unwrap()])
         .args(flags)
         .output()
@@ -413,7 +417,7 @@ fn flat_solids_match_export_through_the_tool_and_the_library() {
         "{}",
         String::from_utf8_lossy(&gcad.stderr)
     );
-    let tool = std::process::Command::new(gcad2glb_tool())
+    let tool = sandboxed(gcad2glb_tool())
         .args(flags)
         .args([spec.to_str().unwrap(), b.to_str().unwrap()])
         .output()
@@ -451,7 +455,7 @@ fn the_library_matches_export_with_set_and_scale_on_a_solid_part() {
     )
     .expect("writes");
     let out = dir.join("set-plate.glb");
-    let gcad = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let gcad = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["export", spec.to_str().unwrap(), out.to_str().unwrap()])
         .args(["--set", "w=90", "--scale", "0.01", "--centre"])
         .output()
@@ -482,7 +486,7 @@ fn export_scale_flag_fits_a_solid_part() {
     let spec = dir.join("coin.gcad");
     std::fs::write(&spec, "circle 100\ncoin: extrude 12\n").expect("writes");
     let out = dir.join("coin-scaled.glb");
-    let gcad = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let gcad = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["export", spec.to_str().unwrap(), out.to_str().unwrap()])
         .args(["--scale", "0.01"])
         .output()
@@ -498,7 +502,7 @@ fn export_scale_flag_fits_a_solid_part() {
     let root = &doc["nodes"][doc["scenes"][0]["nodes"][0].as_u64().unwrap() as usize];
     assert_eq!(root["name"], "model");
     assert_eq!(root["scale"][0].as_f64(), Some(0.01));
-    let refused = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let refused = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["export", spec.to_str().unwrap(), "/tmp/gcad-tests/coin.stl"])
         .args(["--height", "1"])
         .output()

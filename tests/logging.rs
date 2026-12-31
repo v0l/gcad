@@ -1,5 +1,10 @@
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 const CANARY: &str = "CANARY-7f3a9c-secret";
 
@@ -11,7 +16,12 @@ fn sandbox(name: &str) -> PathBuf {
 }
 
 fn gcad(sandbox: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_gcad"))
+    gcad_command(sandbox, args).output().expect("gcad runs")
+}
+
+fn gcad_command(sandbox: &Path, args: &[&str]) -> Command {
+    let mut command = sandboxed(env!("CARGO_BIN_EXE_gcad"));
+    command
         .args(args)
         .env("GCAD_CONFIG_DIR", sandbox.join("config"))
         .env("GCAD_DATA_DIR", sandbox.join("data"))
@@ -19,9 +29,144 @@ fn gcad(sandbox: &Path, args: &[&str]) -> Output {
         .env_remove("GCAD_LOG")
         .env_remove("RUST_LOG")
         .env("GCAD_SIMS_TOKEN", CANARY)
-        .env("GCAD_NO_KEYRING", "1")
-        .output()
-        .expect("gcad runs")
+        .env("GCAD_NO_KEYRING", "1");
+    command
+}
+
+fn all_finish(commands: Vec<Command>, limit: Duration) -> Vec<Output> {
+    let deadline = Instant::now() + limit;
+    let mut children: Vec<_> = commands
+        .into_iter()
+        .map(|mut command| {
+            command
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("gcad starts")
+        })
+        .collect();
+    let mut hung = 0;
+    for child in &mut children {
+        while child.try_wait().expect("status").is_none() {
+            if Instant::now() > deadline {
+                child.kill().expect("kill");
+                child.wait().expect("reaped");
+                hung += 1;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert_eq!(hung, 0, "processes still running after {limit:?}");
+    children
+        .into_iter()
+        .map(|child| child.wait_with_output().expect("output"))
+        .collect()
+}
+
+fn log_files(sandbox: &Path) -> Vec<String> {
+    std::fs::read_dir(sandbox.join("data").join("logs"))
+        .expect("log directory")
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| path.is_file())
+        .map(|path| std::fs::read_to_string(path).expect("log file"))
+        .collect()
+}
+
+#[test]
+fn processes_rotating_one_log_at_once_all_finish_and_lose_no_line() {
+    let dir = sandbox("processes");
+    let file = part(&dir);
+    assert!(gcad(&dir, &["config", "set", "log.rotate_lines", "5"]).status.success());
+    assert!(gcad(&dir, &["config", "set", "log.keep", "1000"]).status.success());
+    assert!(gcad(&dir, &["check", &file]).status.success());
+    let (rounds, writers) = (20, 8);
+    for _ in 0..rounds {
+        let mut commands: Vec<_> =
+            (0..writers).map(|_| gcad_command(&dir, &["check", &file])).collect();
+        commands.push(gcad_command(&dir, &["log", "tail"]));
+        for output in all_finish(commands, Duration::from_secs(60)) {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success() && !stderr.contains("panicked"), "{stderr}");
+        }
+    }
+    let files = log_files(&dir);
+    assert!(files.len() > rounds, "only {} files", files.len());
+    let log = files.concat();
+    assert!(!log.contains("panic at"), "{log}");
+    let runs = rounds * writers + 1;
+    assert_eq!(log.matches("start operation=check").count(), runs);
+    assert_eq!(log.matches("end operation=check").count(), runs);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_panic_inside_a_log_write_is_logged_once_and_the_process_still_exits() {
+    let dir = sandbox("panic-in-write");
+    let file = part(&dir);
+    assert!(gcad(&dir, &["config", "set", "log.rotate_lines", "1"]).status.success());
+    let logs = dir.join("data").join("logs");
+    std::fs::create_dir_all(logs.join("gcad.log.1")).expect("obstacle");
+    std::fs::write(logs.join("gcad.log"), "an old line\n".repeat(100)).expect("full log");
+    let outputs = all_finish(
+        vec![gcad_command(&dir, &["check", &file])],
+        Duration::from_secs(60),
+    );
+    assert!(outputs[0].status.success(), "{:?}", outputs[0]);
+    let log = log_files(&dir).concat();
+    assert_eq!(log.matches("panic at").count(), 1, "{log}");
+    assert!(log.contains("startup"), "{log}");
+    assert!(log.contains("end operation=check"), "{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn spawns(dir: &Path, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).expect("dir").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            spawns(&path, found);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let source = std::fs::read_to_string(&path).expect("read");
+            let needle = concat!("Command::", "new(");
+            for program in source.split(needle).skip(1) {
+                let program = program.trim_start().lines().next().unwrap_or("");
+                found.push(format!("{}: {program}", path.display()));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_test_that_runs_gcad_uses_a_sandbox_data_directory() {
+    const NOT_GCAD: [&str; 8] = [
+        "env!(\"CARGO\")",
+        "std::env::var(\"CARGO\")",
+        "\"git\"",
+        "\"cc\"",
+        "&python",
+        "python)",
+        "&exe).arg(example)",
+        "program);",
+    ];
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    spawns(&root.join("tests"), &mut found);
+    for entry in std::fs::read_dir(root.join("crates")).expect("crates").flatten() {
+        let tests = entry.path().join("tests");
+        if tests.is_dir() {
+            spawns(&tests, &mut found);
+        }
+    }
+    assert!(!found.is_empty());
+    found.retain(|f| {
+        let (_, program) = f.split_once(".rs: ").expect("path");
+        !NOT_GCAD.iter().any(|allowed| program.starts_with(allowed))
+    });
+    assert!(
+        found.is_empty(),
+        "use sandboxed() from tests/common/sandbox.rs:\n{}",
+        found.join("\n")
+    );
 }
 
 fn text(output: &Output) -> String {

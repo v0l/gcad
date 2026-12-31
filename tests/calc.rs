@@ -1,5 +1,8 @@
 mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
+use sandbox::sandboxed;
 use std::f64::consts::PI;
 
 use gcad::calc::tables::{self, Series};
@@ -203,7 +206,7 @@ fn bad_inputs_are_refused() {
 }
 
 fn gcad(args: &[&str]) -> (bool, String) {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(args)
         .output()
         .expect("runs");

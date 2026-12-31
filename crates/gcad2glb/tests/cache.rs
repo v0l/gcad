@@ -1,8 +1,11 @@
+#[path = "../../../tests/common/sandbox.rs"]
+mod sandbox;
+
 use gcad2glb::cache::{self, AssetCache, Index};
 use gcad2glb::{Got, Options, Sources};
+use sandbox::sandboxed;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 const BODY: &str = "blob 0,0,0 r=2,2,2\nremesh 0.6\n";
@@ -206,7 +209,7 @@ fn processes_writing_one_key_leave_one_valid_file() {
     let cache_dir = dir.join("cache");
     let children: Vec<_> = (0..4)
         .map(|i| {
-            Command::new(env!("CARGO_BIN_EXE_gcad2glb"))
+            sandboxed(env!("CARGO_BIN_EXE_gcad2glb"))
                 .arg("--cache")
                 .arg(&cache_dir)
                 .arg(&path)
@@ -232,7 +235,7 @@ fn the_cli_reports_a_hit_and_prints_the_library_key() {
     let dir = tempdir("cli");
     let path = model(&dir);
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_gcad2glb"))
+        sandboxed(env!("CARGO_BIN_EXE_gcad2glb"))
             .env_remove("RUST_LOG")
             .args(args)
             .output()
@@ -343,7 +346,7 @@ fn the_bake_cli_check_fails_on_an_unbaked_source() {
     let out = src.join(".baked");
     write(&src.join("rock.gcad"), BODY);
     let run = |args: &[&Path]| {
-        Command::new(env!("CARGO_BIN_EXE_gcad2glb"))
+        sandboxed(env!("CARGO_BIN_EXE_gcad2glb"))
             .args(args)
             .status()
             .unwrap()

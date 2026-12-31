@@ -1,3 +1,7 @@
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 use gcad::model::parity::{self, Measured};
 use std::f64::consts::{PI, TAU};
 
@@ -623,7 +627,7 @@ fn check_mesh(source: &str, name: &str, extra: &[&str]) -> std::process::Output 
     std::fs::create_dir_all(&dir).expect("dir");
     let path = dir.join(name);
     std::fs::write(&path, source).expect("writes");
-    std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .arg("check-mesh")
         .arg(&path)
         .args(extra)

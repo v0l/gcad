@@ -3,9 +3,11 @@ use file_rotate::compression::Compression;
 use file_rotate::suffix::AppendCount;
 use file_rotate::{ContentLimit, FileRotate};
 use gcad_host::store::{Store, data_dir, is_secret};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{BufRead, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::Layer;
@@ -22,6 +24,7 @@ pub const DEFAULT_ROTATE_LINES: u64 = 20_000;
 pub const DEFAULT_KEEP: usize = 5;
 const QUIET: &str = "wgpu=warn,naga=warn,winit=warn,eframe=warn,egui=warn,ureq=warn,rustls=warn";
 const FILE_NAME: &str = "gcad.log";
+const LOCK_NAME: &str = "gcad.log.lock";
 
 pub fn default_rotate_bytes() -> u64 {
     MEASURED_LINE_BYTES * DEFAULT_ROTATE_LINES
@@ -68,17 +71,84 @@ pub fn keep(store: Option<&Store>) -> usize {
         .unwrap_or(DEFAULT_KEEP)
 }
 
-struct Writer(Mutex<FileRotate<AppendCount>>);
+pub struct Writer {
+    dir: PathBuf,
+    bytes: u64,
+    keep: usize,
+    rotation_failed: AtomicBool,
+}
 
-struct Handle<'a>(&'a Writer);
+fn open_lock(dir: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK_NAME))
+}
+
+impl Writer {
+    fn append(&self) -> std::io::Result<File> {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join(FILE_NAME))
+    }
+
+    fn is_full(&self, extra: usize) -> bool {
+        std::fs::metadata(self.dir.join(FILE_NAME))
+            .is_ok_and(|m| m.len() > 0 && m.len() + extra as u64 > self.bytes)
+    }
+
+    fn rotate(&self) -> std::io::Result<()> {
+        FileRotate::new(
+            self.dir.join(FILE_NAME),
+            AppendCount::new(self.keep),
+            ContentLimit::None,
+            Compression::None,
+            None,
+        )
+        .rotate()
+    }
+
+    fn rotate_if_full(&self, extra: usize) {
+        if self.rotation_failed.load(Ordering::Relaxed) || !self.is_full(extra) {
+            return;
+        }
+        let lock = match open_lock(&self.dir).map(|lock| (lock.try_lock(), lock)) {
+            Ok((Ok(()), lock)) => lock,
+            Ok((Err(TryLockError::WouldBlock), _)) => return,
+            Ok((Err(TryLockError::Error(error)), _)) | Err(error) => {
+                return self.stop_rotating(&error);
+            }
+        };
+        if self.is_full(extra) {
+            match catch_unwind(AssertUnwindSafe(|| self.rotate())) {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => self.stop_rotating(&error),
+                Err(_) => self.rotation_failed.store(true, Ordering::Relaxed),
+            }
+        }
+        drop(lock);
+    }
+
+    fn stop_rotating(&self, error: &std::io::Error) {
+        if !self.rotation_failed.swap(true, Ordering::Relaxed) {
+            tracing::error!(dir = %self.dir.display(), "log rotation failed: {error}");
+        }
+    }
+}
+
+pub struct Handle<'a>(&'a Writer);
 
 impl Write for Handle<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.0.lock().unwrap_or_else(|e| e.into_inner()).write(buf)
+        self.0.rotate_if_full(buf.len());
+        self.0.append()?.write_all(buf)?;
+        Ok(buf.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.0.0.lock().unwrap_or_else(|e| e.into_inner()).flush()
+        Ok(())
     }
 }
 
@@ -90,15 +160,16 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Writer {
     }
 }
 
-pub fn open_file(dir: &Path, bytes: u64, keep: usize) -> std::io::Result<FileRotate<AppendCount>> {
+pub fn open_file(dir: &Path, bytes: u64, keep: usize) -> std::io::Result<Writer> {
     std::fs::create_dir_all(dir)?;
-    Ok(FileRotate::new(
-        dir.join(FILE_NAME),
-        AppendCount::new(keep),
-        ContentLimit::Bytes(bytes as usize),
-        Compression::None,
-        None,
-    ))
+    let writer = Writer {
+        dir: dir.to_path_buf(),
+        bytes,
+        keep,
+        rotation_failed: AtomicBool::new(false),
+    };
+    writer.append()?;
+    Ok(writer)
 }
 
 pub struct Session {
@@ -121,7 +192,7 @@ pub fn init(app: &str) -> Session {
     let path = file.as_ref().and(log_path());
     let file_layer = file.map(|f| {
         tracing_subscriber::fmt::layer()
-            .with_writer(Writer(Mutex::new(f)))
+            .with_writer(f)
             .with_ansi(false)
             .with_filter(file_filter)
     });
@@ -255,6 +326,8 @@ fn current_files() -> Result<Vec<PathBuf>> {
 }
 
 pub fn lines() -> Result<Vec<String>> {
+    let lock = log_dir().and_then(|dir| open_lock(&dir).ok());
+    let _held = lock.as_ref().map(File::lock_shared);
     let mut out = Vec::new();
     for path in current_files()? {
         let file = std::fs::File::open(&path)?;
@@ -302,8 +375,7 @@ mod tests {
     fn the_rotation_size_follows_the_measured_line_length() {
         let dir = std::env::temp_dir().join(format!("gcad-log-measure-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let file = open_file(&dir, 1 << 20, 2).expect("file");
-        let writer = Writer(Mutex::new(file));
+        let writer = open_file(&dir, 1 << 20, 2).expect("file");
         let subscriber = tracing_subscriber::fmt()
             .with_writer(writer)
             .with_ansi(false)
@@ -328,14 +400,15 @@ mod tests {
     fn rotation_keeps_the_configured_count() {
         let dir = std::env::temp_dir().join(format!("gcad-log-rotate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut file = open_file(&dir, 200, 2).expect("file");
+        let writer = open_file(&dir, 200, 2).expect("file");
+        let mut file = Handle(&writer);
         for _ in 0..100 {
             writeln!(file, "a line of text for the rotation test").expect("write");
         }
-        drop(file);
         let names: Vec<_> = std::fs::read_dir(&dir)
             .expect("dir")
             .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|name| name != LOCK_NAME)
             .collect();
         assert_eq!(names.len(), 3, "{names:?}");
         let _ = std::fs::remove_dir_all(&dir);

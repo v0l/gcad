@@ -1,6 +1,9 @@
 mod common;
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
 use common::*;
+use sandbox::sandboxed;
 use gcad::mesh::Mesh;
 use gcad::model::Model;
 
@@ -266,7 +269,7 @@ fn skin_mirror_copies_one_side_with_bones_swapped() {
 
 #[test]
 fn skincheck_reports_the_creature() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let out = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["skincheck", "examples/mesh/rigged_creature.gcad"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
@@ -281,7 +284,7 @@ fn skincheck_reports_the_creature() {
     assert!(text.contains(", 0 edge(s) over 0.35"), "{text}");
     assert!(text.contains("parent or child: 0\n"), "{text}");
     assert!(text.contains("posed over 10 clip pose(s)"), "{text}");
-    let failed = std::process::Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let failed = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["skincheck", "examples/mesh/creature.gcad"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()

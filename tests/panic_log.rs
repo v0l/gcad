@@ -1,10 +1,13 @@
-use std::process::Command;
+#[path = "common/sandbox.rs"]
+mod sandbox;
+
+use sandbox::sandboxed;
 
 #[test]
 fn a_panic_writes_its_cause_and_a_backtrace_to_the_log() {
     let dir = std::env::temp_dir().join(format!("gcad-panic-log-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let output = Command::new(env!("CARGO_BIN_EXE_gcad"))
+    let output = sandboxed(env!("CARGO_BIN_EXE_gcad"))
         .args(["panic-probe", "the cause of the crash"])
         .env("GCAD_DATA_DIR", &dir)
         .output()
