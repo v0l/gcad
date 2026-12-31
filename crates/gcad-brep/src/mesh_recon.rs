@@ -273,6 +273,14 @@ impl Model {
         {
             bail!("`ratio` is a share between 0 and 1, got {r}");
         }
+        let in_body = self.scene.mesh_bodies.iter().any(|(n, _)| *n == name);
+        let body = if in_body { name.clone() } else { self.scene.body_name() };
+        let keep = self
+            .scene
+            .rig_of(&body)
+            .zip(self.mesh_named(&name))
+            .map(|(rig, mesh)| rig.keep(&mesh))
+            .unwrap_or_default();
         self.mesh_edit(&name, "decimate", |mesh| {
             let before = mesh.triangles.len();
             let target = match (to, ratio) {
@@ -285,7 +293,7 @@ impl Model {
                 weights: vec![1.0; mesh.positions.len()],
                 ..all
             };
-            mesh.decimate(&free, target);
+            mesh.decimate_kept(&free, target, &[], &keep);
             Ok(format!("{} triangles (was {before}); {}", mesh.triangles.len(), mesh.summary()))
         })
     }

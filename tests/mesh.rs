@@ -371,6 +371,41 @@ fn an_imported_rig_follows_decimate_finish_and_move() {
     }
 }
 
+const BENT_ARM: &str = "upper: limb 0,0,0 0,0,20 r=3\nlower: limb 0,0,20 0,0,40 r=3\nremesh 0.8\nbone b_up head=0,0,0 tail=0,0,20\nbone b_low parent=b_up tail=0,0,40\nskin auto\nclip bend fps=30\nkey t=0 bone=b_low rotate=0 axis=x\nkey t=1 bone=b_low rotate=80 axis=x\n";
+
+#[test]
+fn decimating_a_skinned_arm_keeps_its_bent_volume() {
+    for source in [BENT_ARM, RIGGED] {
+        let full = at_the_end(&build(source));
+        let half = full.triangles.len() / 2;
+        let mut budgeted = build(source);
+        budgeted.scene.budget(Some(half), None);
+        let after = |line: &str| at_the_end(&build(&format!("{source}{line}")));
+        let cases = [
+            ("decimate", after("select all\ndecimate 50%")),
+            ("decimate ratio", after("decimate upper ratio=0.5")),
+            ("finish", after("finish decimate=50%")),
+            ("budget", at_the_end(&budgeted)),
+        ];
+        for (name, got) in cases {
+            assert!(got.triangles.len() <= half + 1, "{name}");
+            let lost = (got.volume() / full.volume() - 1.0).abs();
+            println!("{name}: bent volume {} was {}", got.volume(), full.volume());
+            assert!(lost < 0.005, "{name}: bent volume changed by {lost}");
+        }
+    }
+}
+
+#[test]
+fn a_skin_that_moves_as_one_piece_decimates_like_no_skin() {
+    let ball = "ball: blob 0,0,0 r=5\nremesh 0.5\n";
+    let bone = "bone root head=0,0,-5 tail=0,0,5\nskin auto\n";
+    let plain = mesh_of(&build(&format!("{ball}finish decimate=20%"))).clone();
+    let skinned = mesh_of(&build(&format!("{ball}{bone}finish decimate=20%"))).clone();
+    assert_eq!(plain.triangles, skinned.triangles);
+    assert_eq!(plain.positions, skinned.positions);
+}
+
 #[test]
 fn mesh_import_glb_keeps_uvs_and_the_texture_through_export() {
     let path = scratch("textured-round.glb");

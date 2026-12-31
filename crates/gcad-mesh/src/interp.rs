@@ -412,7 +412,8 @@ impl Scene {
         let mut reports = Vec::new();
         if let Ok(Some(open)) = self.current_mesh() {
             let mut mesh = (*open).clone();
-            let report = mesh.finish(&open, triangles, max_error);
+            let keep = self.mesh_body.rig.keep(&open);
+            let report = mesh.finish_kept(&open, triangles, max_error, &[], &keep);
             mesh.follow(&open, Some(&mut self.mesh_body.rig));
             self.mesh_body.detail.full.get_or_insert(open.clone());
             let note = self.mesh_body.rig.bend_note();
@@ -426,8 +427,9 @@ impl Scene {
             .map(|(name, mesh)| {
                 let reference = (**mesh).clone();
                 let mesh = Arc::make_mut(mesh);
-                let report = mesh.finish(&reference, triangles, max_error);
                 let rig = rigs.iter_mut().find(|(n, _)| n == name).map(|(_, r)| r);
+                let keep = rig.as_ref().map(|r| r.keep(&reference)).unwrap_or_default();
+                let report = mesh.finish_kept(&reference, triangles, max_error, &[], &keep);
                 let note = rig.as_ref().map_or("", |r| r.bend_note());
                 mesh.follow(&reference, rig);
                 if let Some((_, d)) = details.iter_mut().find(|(n, _)| n == name) {
@@ -1078,8 +1080,9 @@ impl Scene {
                 n as usize
             }
         };
+        let keep = self.mesh_body.rig.clone().keep(self.sculpted("decimate")?);
         let mesh = self.sculpted("decimate")?;
-        mesh.decimate(&selection, target);
+        mesh.decimate_kept(&selection, target, &[], &keep);
         let after = mesh.triangles.len();
         let note = if after > target {
             format!(

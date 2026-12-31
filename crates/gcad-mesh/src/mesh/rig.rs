@@ -385,6 +385,21 @@ fn column_hit(a: P3, b: P3, c: P3, x: f64, y: f64) -> Option<f64> {
     (u >= 0.0 && v >= 0.0 && w >= 0.0).then(|| u * a[2] + v * b[2] + w * c[2])
 }
 
+pub fn blend_weights<'a>(
+    parts: impl IntoIterator<Item = (&'a [(usize, f64)], f64)>,
+) -> Vec<(usize, f64)> {
+    let mut sums: Vec<(usize, f64)> = Vec::new();
+    for (weights, share) in parts {
+        for &(bone, w) in weights {
+            match sums.iter_mut().find(|(b, _)| *b == bone) {
+                Some((_, sum)) => *sum += w * share,
+                None => sums.push((bone, w * share)),
+            }
+        }
+    }
+    sums
+}
+
 pub fn trim(mut weights: Vec<(usize, f64)>) -> Vec<(usize, f64)> {
     weights.retain(|(_, w)| *w > 0.0);
     weights.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -444,6 +459,13 @@ impl Rig {
         self.skin
             .as_ref()
             .is_some_and(|s| s.len() == mesh.positions.len())
+    }
+
+    pub fn keep(&self, mesh: &Mesh) -> super::decimate::Keep {
+        super::decimate::Keep {
+            bends: super::skin_cost::Bends::of(self, mesh),
+            ..Default::default()
+        }
     }
 
     pub fn is_posed(&self) -> bool {
@@ -537,16 +559,9 @@ impl Rig {
             *skin = blends
                 .iter()
                 .map(|blend| {
-                    let mut sums: Vec<(usize, f64)> = Vec::new();
-                    for &(vertex, share) in blend {
-                        for &(bone, w) in &skin[vertex] {
-                            match sums.iter_mut().find(|(b, _)| *b == bone) {
-                                Some((_, sum)) => *sum += w * share,
-                                None => sums.push((bone, w * share)),
-                            }
-                        }
-                    }
-                    trim(sums)
+                    trim(blend_weights(
+                        blend.iter().map(|&(vertex, share)| (&skin[vertex][..], share)),
+                    ))
                 })
                 .collect();
         }

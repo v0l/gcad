@@ -804,7 +804,7 @@ impl Scene {
         let reference = mesh.clone();
         let mut keep = crate::mesh::decimate::Keep {
             parts: keep_words.contains(&"parts"),
-            ..Default::default()
+            ..self.mesh_body.rig.keep(&reference)
         };
         if keep_words.contains(&"creases") {
             keep.crease_cos = Some(crease.to_radians().cos());
