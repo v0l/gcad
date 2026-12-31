@@ -4,7 +4,7 @@ use crate::geometry::{Frame, Profile};
 use crate::parse::Line;
 use anyhow::{Result, anyhow, bail};
 use gcad_cloud::Cloud;
-use gcad_cloud::fit::{Found, Kind, Primitive, fit_all, fit_one};
+use gcad_cloud::fit::{Found, Kind, NORMAL_NEIGHBOURS, Primitive, fit_all, fit_one};
 use gcad_cloud::ops::{self, Orient};
 use gcad_cloud::segment::{self, Ground};
 use monstertruck::modeling::{Point3, Vector3};
@@ -138,7 +138,7 @@ impl Model {
                 .positions
                 .iter()
                 .fold([0.0; 3], |s, p| [s[0] + p[0] / n, s[1] + p[1] / n, s[2] + p[2] / n]);
-            Arc::new(ops::estimate_normals(&cloud, 20, Orient::Toward(centre))?)
+            Arc::new(ops::estimate_normals(&cloud, NORMAL_NEIGHBOURS, Orient::Toward(centre))?)
         } else {
             cloud.clone()
         };

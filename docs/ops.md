@@ -777,6 +777,7 @@ Point clouds, gcad #444 to #449. A cloud is a named body like a mesh: `scan: clo
 | plane peeling | supported | `fit scan plane tol=0.5 into=f all max=20` | `clouds::fit_all_finds_six_planes_on_a_scanned_box` |
 | cylinder | supported | `fit scan cylinder tol=0.5 into=c`, `c.radius`, `c.axis` | `clouds::fit_cylinder_finds_radius_and_axis` |
 | sphere and cone | supported | `fit scan sphere\|cone tol=0.5 into=s` | `clouds::fit_sphere_and_cone` |
+| curved fits skip flat faces | supported | `fit s cylinder tol=0.05 into=c all` on a drilled plate finds the hole only; set `tol` to at least twice the noise | `clouds::a_drilled_plate_holds_one_cylinder_of_the_hole_radius`, `clouds::a_box_holds_no_curved_primitive`, `clouds::a_drilled_plate_holds_no_sphere_or_cone` |
 | clustering | supported | `cluster scan dist=5 min=100 into=parts` | `clouds::three_separated_blobs_cluster_into_three` |
 | region growing | supported | `grow scan angle=5 curvature=0.05 into=regions` | `clouds::region_growing_splits_a_box_into_its_faces` |
 | slices to sketches | supported | `slice scan plane=z offset=10 thickness=1 into=s`, then `extrude 20` | `clouds::slice_of_a_scanned_extrusion_rebuilds_its_volume`, `clouds::slice_of_a_scanned_l_shaped_extrusion_keeps_its_concave_area` |
