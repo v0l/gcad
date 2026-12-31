@@ -666,7 +666,7 @@ Architecture stage E (gcad #352).
 | IFC element classes | supported | slabs, roofs, stairs, railings, columns, beams, spaces with quantities | `arch::ifc_element_classes` |
 | stable GlobalIds | supported | ids derived from element names | `arch::ifc_global_ids_are_stable` |
 | IFC syntax | supported | unique ids, balanced parentheses, every reference defined | `arch::ifc_step_syntax_is_valid` |
-| IFC import | supported | `import model.ifc` as a read-only underlay | `arch::ifc_round_trip`, `arch::ifc_reimport_of_the_example_house_keeps_every_body`, `arch::ifc_import_names_the_bodies_it_leaves_out`, `geometry::tests::a_stray_flat_triangle_does_not_open_a_closed_mesh` |
+| IFC import | supported | `import model.ifc` as a read-only underlay | `arch::ifc_round_trip`, `arch::ifc_reimport_of_the_example_house_keeps_every_body`, `arch::ifc_import_names_the_bodies_it_leaves_out` |
 | IFC checks | supported | `gcad check house.ifc` | `arch::ifc_check_finds_orphans` |
 | IFC volumes | supported | element volumes read by IfcOpenShell match the bodies within 0.5 percent | `arch::ifc_volumes_match_ifcopenshell` |
 | image underlays | supported | `underlay plan.png scale=1:100 dpi=100` | `arch::image_underlay` |
