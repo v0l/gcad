@@ -1643,8 +1643,8 @@ dependencies = [
 
 [[package]]
 name = "egui_bench"
-version = "0.10.0"
-source = "git+https://github.com/v0l/egui_bench?rev=63a1a32b72e46fd86d4da6d5ce746b72b4487d84#63a1a32b72e46fd86d4da6d5ce746b72b4487d84"
+version = "0.11.0"
+source = "git+https://github.com/v0l/egui_bench?rev=85c2d49edcd5f13d391f6df333eda89e6bf74ecf#85c2d49edcd5f13d391f6df333eda89e6bf74ecf"
 dependencies = [
  "android_clipboard",
  "bytemuck",

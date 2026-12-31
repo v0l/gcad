@@ -765,7 +765,7 @@ impl Panel {
                     if l.shadows!=Shadows::Off {
                         ui.add(egui::Slider::new(&mut l.shadow_samples,1..=128).text("Shadow samples"));
                         if l.shadows==Shadows::Soft {ui.add(egui::Slider::new(&mut l.softness,0.0..=0.5).text("Light angular spread"));}
-                        ui.label("Traced self/cast shadows on the model. Alpha materials, UV shaders, explicit mips and AO/emission maps require shadows off. No ground plane is added.");
+                        ui.label("Traced self/cast shadows on the model. UV shaders and explicit mips require shadows off. No ground plane is added.");
                     }
                 });
                 ui.checkbox(&mut self.recipe.normal_sheet,"Export unlit colour and normal sheets for 2D lighting");

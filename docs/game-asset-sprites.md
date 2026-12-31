@@ -76,8 +76,8 @@ and a `lighting` object. For example:
 }
 ```
 
-Tracing currently rejects alpha materials, UV-transform shaders, explicit mip
-images, and occlusion/emission maps. Turn shadows off for those assets; their
+Tracing currently rejects UV-transform shaders and explicit mip images. Turn
+shadows off for those assets; their
 raster colour/albedo/normal export remains available. Errors are explicit and
 preserve existing outputs. Tracing uses a different shading path from raster
 preview, so enabling shadows can also change specular/ambient appearance.

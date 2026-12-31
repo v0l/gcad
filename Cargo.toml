@@ -134,7 +134,7 @@ gcad-remote.workspace = true
 
 [dev-dependencies]
 gcad2glb = { path = "crates/gcad2glb" }
-egui_bench = { version = "0.10", features = ["viewer3d"] }
+egui_bench = { version = "0.11", features = ["viewer3d"] }
 image.workspace = true
 robust = "1.2"
 tempfile = "3"
@@ -144,7 +144,7 @@ sha2.workspace = true
 opt-level = 2
 
 [patch.crates-io]
-egui_bench = { git = "https://github.com/v0l/egui_bench", rev = "63a1a32b72e46fd86d4da6d5ce746b72b4487d84" }
+egui_bench = { git = "https://github.com/v0l/egui_bench", rev = "85c2d49edcd5f13d391f6df333eda89e6bf74ecf" }
 monstertruck = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
 monstertruck-core = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }
 monstertruck-traits = { git = "https://github.com/v0l/monstertruck", rev = "31f489df92cf98c2657396f5c4dfd27d19e28128" }

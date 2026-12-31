@@ -3022,18 +3022,13 @@ impl App {
         self.section = Some((axis, at, flip));
     }
 
-    fn needs_plain_maps(&self) -> bool {
-        let traced = self.traced && self.mode == viewer3d::RenderMode::Shaded;
-        traced || self.mode == viewer3d::RenderMode::Traversal || !viewer3d::installed()
-    }
-
     fn prepare_scene(&mut self) {
-        let Some(scene) = self.shown_scene().filter(|_| self.needs_plain_maps()) else {
+        let Some(scene) = self.shown_scene().filter(|_| !viewer3d::installed()) else {
             return;
         };
         if self.plain.as_ref().is_none_or(|(id, _)| *id != scene.id) {
             let id = scene.id;
-            self.plain = Some((id, scene::traceable(&scene).unwrap_or(scene)));
+            self.plain = Some((id, scene::without_gpu_maps(&scene).unwrap_or(scene)));
         }
     }
 
@@ -3118,7 +3113,7 @@ impl App {
             _ => shown.scene.mesh.clone(),
         };
         let scene = match &self.plain {
-            Some((id, plain)) if *id == scene.id && self.needs_plain_maps() => plain.clone(),
+            Some((id, plain)) if *id == scene.id && !viewer3d::installed() => plain.clone(),
             _ => scene,
         };
         Viewer::new(scene, self.cam)
@@ -4930,7 +4925,7 @@ mod tests {
     fn an_imported_glb_shows_its_image_and_glow_traced_or_not() {
         let _only = only_app();
         use crate::mesh::texture::{Alpha, Map, Maps, Texture};
-        let picture = |pixel: [u8; 4]| {
+        let picture = |pixel: [u8; 4], alpha: Alpha| {
             let mut png = std::io::Cursor::new(Vec::new());
             image::RgbaImage::from_pixel(4, 4, image::Rgba(pixel))
                 .write_to(&mut png, image::ImageFormat::Png)
@@ -4942,27 +4937,38 @@ mod tests {
                 wrap: [10497; 2],
                 mag_filter: None,
                 min_filter: None,
-                alpha: Alpha::Opaque,
+                alpha,
                 double_sided: false,
             })
         };
         let square = |x: f64| [[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 0.0, 1.0], [x, 0.0, 1.0]];
         let glow = Maps {
             glow: Some(Map {
-                texture: picture([0, 255, 0, 255]),
+                texture: picture([0, 255, 0, 255], Alpha::Opaque),
                 strength: 1.0,
             }),
             glow_colour: [1.0; 3],
             ..Default::default()
         };
         let mesh = crate::mesh::Mesh {
-            positions: [square(0.0), square(1.0)].concat(),
-            triangles: vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]],
-            labels: vec![0, 0, 0, 0, 1, 1, 1, 1],
-            parts: vec!["red".into(), "green".into()],
-            uvs: vec![[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]; 4],
-            textures: vec![Some(picture([255, 0, 0, 255])), Some(picture([0, 0, 0, 255]))],
-            maps: vec![None, Some(Arc::new(glow))],
+            positions: [square(0.0), square(1.0), square(2.0)].concat(),
+            triangles: vec![
+                [0, 1, 2],
+                [0, 2, 3],
+                [4, 5, 6],
+                [4, 6, 7],
+                [8, 9, 10],
+                [8, 10, 11],
+            ],
+            labels: vec![0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2],
+            parts: vec!["red".into(), "green".into(), "hole".into()],
+            uvs: vec![[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]; 6],
+            textures: vec![
+                Some(picture([255, 0, 0, 255], Alpha::Opaque)),
+                Some(picture([0, 0, 0, 255], Alpha::Opaque)),
+                Some(picture([0, 0, 255, 0], Alpha::Mask(0.5))),
+            ],
+            maps: vec![None, Some(Arc::new(glow)), None],
             ..Default::default()
         };
         let body = gcad_mesh::Body::new(
@@ -4970,8 +4976,8 @@ mod tests {
                 name: "sign".into(),
                 mesh: Arc::new(mesh),
                 rig: None,
-                tints: vec![[1.0; 3]; 2],
-                gloss: vec![Default::default(); 2],
+                tints: vec![[1.0; 3]; 3],
+                gloss: vec![Default::default(); 3],
                 colours: Vec::new(),
                 detail: None,
             },
@@ -5016,7 +5022,8 @@ mod tests {
                     still.pixels().filter(strong).count()
                 };
                 assert!(count(0) > 2000, "{size:?} traced {traced}: {} red", count(0));
-                assert!(traced || count(1) > 2000, "{size:?}: {} green", count(1));
+                assert!(count(1) > 2000, "{size:?} traced {traced}: {} green", count(1));
+                assert!(count(2) < 200, "{size:?} traced {traced}: {} blue", count(2));
             }
         }
         std::fs::remove_dir_all(dir).unwrap();

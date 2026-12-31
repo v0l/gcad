@@ -559,7 +559,7 @@ pub struct Rigged {
     pub slots: Vec<(usize, Vec<u32>)>,
 }
 
-pub fn traceable(scene: &viewer3d::Scene<Ink>) -> Option<Arc<viewer3d::Scene<Ink>>> {
+pub fn without_gpu_maps(scene: &viewer3d::Scene<Ink>) -> Option<Arc<viewer3d::Scene<Ink>>> {
     if !scene.uses_extra_maps() && !scene.uses_material_alpha() {
         return None;
     }
@@ -1562,9 +1562,9 @@ mod tests {
         let pbr = surface.material.pbr();
         assert_eq!((pbr.normal_scale, pbr.emission), (0.5, [2.0, 0.0, 0.0]));
         assert_eq!(pbr.alpha, AlphaMode::Mask { cutoff: 0.5 });
-        let traced = super::traceable(&scene.mesh).unwrap();
-        assert!(!traced.uses_material_alpha() && !traced.uses_extra_maps());
-        assert!(traced.surfaces[0].texture.is_some());
+        let plain = super::without_gpu_maps(&scene.mesh).unwrap();
+        assert!(!plain.uses_material_alpha() && !plain.uses_extra_maps());
+        assert!(plain.surfaces[0].texture.is_some());
     }
 
     #[test]
