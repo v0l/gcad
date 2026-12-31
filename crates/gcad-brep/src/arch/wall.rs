@@ -656,6 +656,7 @@ impl Model {
                     let tier = &wall.tiers[*t];
                     let bands = gcad_mesh::arch::bands(&tier.layers, wall.justify, wall.offset);
                     for piece in wall.infill_solids(tier, bands[*l], cuts)? {
+                        let piece = crate::fuse::fuse_coplanar(&piece);
                         let joined = crate::weld::weld_union(solid, &piece)
                             .map(Ok)
                             .unwrap_or_else(|| monstertruck::solid::or_normalized(solid, &piece))

@@ -4,6 +4,15 @@ use crate::ops::{dot, fit_plane, par_map, sub};
 use anyhow::{Result, bail};
 
 pub fn cluster(cloud: &Cloud, dist: f64, min: usize) -> Result<Vec<Vec<usize>>> {
+    cluster_where(cloud, dist, min, |_, _| true)
+}
+
+pub(crate) fn cluster_where(
+    cloud: &Cloud,
+    dist: f64,
+    min: usize,
+    joins: impl Fn(usize, usize) -> bool,
+) -> Result<Vec<Vec<usize>>> {
     if dist.is_nan() || dist <= 0.0 {
         bail!("`dist` must be positive, got {dist}");
     }
@@ -19,7 +28,7 @@ pub fn cluster(cloud: &Cloud, dist: f64, min: usize) -> Result<Vec<Vec<usize>>> 
         let mut at = 0;
         while at < group.len() {
             for j in tree.within(cloud.positions[group[at]], dist) {
-                if !seen[j] {
+                if !seen[j] && joins(group[at], j) {
                     seen[j] = true;
                     group.push(j);
                 }

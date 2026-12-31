@@ -2029,6 +2029,52 @@ fn ifc_step_syntax_is_valid() {
 }
 
 #[test]
+fn ifc_reimport_of_the_example_house_keeps_every_body() {
+    let example = include_str!("../examples/architecture/house.gcad");
+    let dir = house_files(
+        "ifc_reimport_of_the_example_house",
+        &[("example.gcad", example), ("rt.gcad", "units mm\nimp: import example.ifc\n")],
+    );
+    let (ok, text) = gcad(&dir, &["export", "example.gcad", "example.ifc"]);
+    assert!(ok, "{text}");
+    let (ok, text) = gcad(&dir, &["check", "rt.gcad"]);
+    assert!(ok && !text.contains("left out"), "{text}");
+    let ifc = std::fs::read_to_string(dir.join("example.ifc")).expect("ifc");
+    let source = build(example);
+    let back = gcad::model::run_path(&dir.join("rt.gcad"), &[], None).expect("runs");
+    let classes = ["IFCWALL", "IFCDOOR", "IFCWINDOW", "IFCSLAB", "IFCROOF"];
+    let mut seen = std::collections::BTreeSet::new();
+    for line in ifc.lines() {
+        let Some((_, entity)) = line.split_once('=') else { continue };
+        let Some(class) = classes.iter().find(|c| entity.starts_with(&format!("{c}("))) else {
+            continue;
+        };
+        let name = entity.split('\'').nth(3).expect("a name");
+        let want = volume_of(&source, name);
+        assert!(want > 0.0, "{class} {name} has no source body");
+        let got = volume_of(&back.model, &format!("imp.{name}"));
+        assert!((got - want).abs() <= want * 0.01, "{class} {name}: {got} not {want}");
+        seen.insert(*class);
+    }
+    assert_eq!(seen.len(), classes.len(), "{seen:?}");
+}
+
+#[test]
+fn ifc_import_names_the_bodies_it_leaves_out() {
+    let ifc = ifc_of("ifc_import_names_left_out", &building());
+    let at = ifc.find("IFCTRIANGULATEDFACESET(").expect("a mesh");
+    let indices = at + ifc[at..].find(".T.,((").expect("indices") + ".T.,(".len();
+    let second = indices + ifc[indices..].find(",(").expect("two faces") + 1;
+    let holed = format!("{}{}", &ifc[..indices], &ifc[second..]);
+    let dir = house_files(
+        "ifc_import_names_left_out_holed",
+        &[("holed.ifc", &holed), ("rt.gcad", "units mm\nimport holed.ifc\n")],
+    );
+    let (_, text) = gcad(&dir, &["check", "rt.gcad"]);
+    assert!(text.contains("left out: L2.outer (IFCWALL: "), "{text}");
+}
+
+#[test]
 fn ifc_round_trip() {
     let dir = house_files("ifc_round_trip", &[]);
     let (ok, text) = gcad(&dir, &["export", "house.gcad", "house.ifc"]);

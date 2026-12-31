@@ -783,30 +783,38 @@ impl Model {
         let stl = path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("stl"));
-        let pick = match args.optional_number("solid", &self.scope)? {
-            Some(n) if n.fract() == 0.0 && n >= 1.0 => Some(n as usize - 1),
-            Some(_) => bail!("`solid` must be a whole number from 1"),
-            None => None,
+        let wanted = args.values.get("solid").copied();
+        let number = args.optional_number("solid", &self.scope);
+        let index = match number {
+            Ok(Some(n)) if n.fract() == 0.0 && n >= 1.0 => Some(n as usize - 1),
+            _ => None,
         };
-        let found = if stl {
-            vec![(String::new(), super::import::stl_solid(&path)?, None, 0)]
+        let (found, named) = if stl {
+            let only = StepSolid {
+                name: String::new(),
+                product: String::new(),
+                matrix: Matrix4::identity(),
+                solid: super::import::stl_solid(&path)?,
+                failure: None,
+                filled: 0,
+                colour: None,
+            };
+            (vec![only], false)
         } else {
-            read_step(&path, pick)
+            read_step(&path, wanted, index)
                 .with_context(|| format!("importing {}", path.display()))?
-                .into_iter()
-                .map(|part| (part.name, part.solid, part.failure, part.filled))
-                .collect()
         };
         let listing = || {
             found
                 .iter()
                 .enumerate()
-                .map(|(k, (name, solid, ..))| {
-                    let b = geometry::bounds(solid);
+                .map(|(k, part)| {
+                    let b = geometry::bounds(&part.solid);
                     let (lo, hi) = (b.min(), b.max());
                     format!(
-                        "{}: `{name}` {:.1} x {:.1} x {:.1}",
+                        "{}: `{}` {:.1} x {:.1} x {:.1}",
                         k + 1,
+                        part.name,
                         hi.x - lo.x,
                         hi.y - lo.y,
                         hi.z - lo.z
@@ -815,8 +823,26 @@ impl Model {
                 .collect::<Vec<_>>()
                 .join("; ")
         };
-        let (solid, failure, filled) = match (pick, found.as_slice()) {
-            (_, [(_, only, failure, filled)]) => (only.clone(), failure.clone(), *filled),
+        if let Some(text) = wanted
+            && !named
+            && index.is_none()
+        {
+            if found.iter().filter(|part| part.name == text).count() > 1 {
+                bail!(
+                    "several solids are called `{text}`, pick one by number: {}",
+                    listing()
+                );
+            }
+            match number {
+                Ok(_) => bail!("`solid` must be a whole number from 1 or a solid's name"),
+                Err(_) => bail!(
+                    "the file has no solid called `{text}`; it holds {}",
+                    listing()
+                ),
+            }
+        }
+        let part = match (index.filter(|_| !named), found.as_slice()) {
+            (_, [only]) => only,
             (Some(_), _) => bail!(
                 "`solid` must be 1 to {}; the file holds {}",
                 found.len(),
@@ -828,6 +854,12 @@ impl Model {
                 listing()
             ),
         };
+        let (solid, failure, filled, colour) = (
+            part.solid.clone(),
+            part.failure.clone(),
+            part.filled,
+            part.colour,
+        );
         let label = label_of(line);
         let groups = select::faces(&solid)
             .iter()
@@ -835,6 +867,9 @@ impl Model {
             .collect();
         self.record(&label, groups);
         self.merge(&label, solid, Combine::Add)?;
+        if let Some(colour) = colour {
+            self.colours.entry(self.body_name()).or_insert(colour);
+        }
         let mut summary = self.describe_solid()?;
         if filled > 0 {
             let are = if filled == 1 { "is" } else { "are" };
@@ -943,6 +978,7 @@ pub(crate) struct StepSolid {
     pub solid: Solid,
     pub failure: Option<String>,
     pub filled: usize,
+    pub colour: Option<[f64; 3]>,
 }
 
 type StepTrimmedSolid = monstertruck::topology::compress::CompressedTrimmedSolid<
@@ -1067,7 +1103,8 @@ fn ident(text: &str) -> String {
 }
 
 pub(crate) fn step_model(path: &std::path::Path) -> Result<Model> {
-    let found = read_step(path, None).with_context(|| format!("importing {}", path.display()))?;
+    let (found, _) =
+        read_step(path, None, None).with_context(|| format!("importing {}", path.display()))?;
     let mut model = Model {
         dir: path.parent().map(std::path::Path::to_path_buf),
         ..Default::default()
@@ -1089,6 +1126,9 @@ pub(crate) fn step_model(path: &std::path::Path) -> Result<Model> {
             },
         );
         model.placements.insert(name.clone(), part.matrix);
+        if let Some(colour) = part.colour {
+            model.colours.insert(name.clone(), colour);
+        }
         if let Some(why) = part.failure {
             model.stand_ins.insert(name.clone(), why);
         }
@@ -1175,7 +1215,31 @@ fn step_surface(surface: &monstertruck::step::load::step_geometry::Surface) -> O
     Some(Surface::ToroidalSurface(torus))
 }
 
-fn read_step(path: &std::path::Path, pick: Option<usize>) -> Result<Vec<StepSolid>> {
+fn name_bodies(placed: &mut [(u64, String, String, Matrix4)], raw: &super::step_raw::Raw) {
+    let mut bodies: std::collections::HashMap<String, std::collections::HashSet<u64>> =
+        Default::default();
+    for (id, _, product, _) in placed.iter() {
+        bodies.entry(product.clone()).or_default().insert(*id);
+    }
+    for (id, name, product, _) in placed {
+        let label = raw.label(*id);
+        if label.is_empty() || (!name.is_empty() && bodies[product.as_str()].len() < 2) {
+            continue;
+        }
+        *name = if name.is_empty() || name == product {
+            label.clone()
+        } else {
+            format!("{name}.{label}")
+        };
+        *product = label;
+    }
+}
+
+fn read_step(
+    path: &std::path::Path,
+    wanted: Option<&str>,
+    index: Option<usize>,
+) -> Result<(Vec<StepSolid>, bool)> {
     let text = crate::host::read(path)?;
     let table = StepTable::from_step_bytes(&text).map_err(|error| anyhow!("{error}"))?;
     let raw = super::step_raw::Raw::parse(&String::from_utf8_lossy(&text));
@@ -1213,10 +1277,18 @@ fn read_step(path: &std::path::Path, pick: Option<usize>) -> Result<Vec<StepSoli
             }
         }
     }
-    let chosen: Vec<_> = match pick {
-        Some(index) if index < placed.len() => vec![placed[index].clone()],
+    name_bodies(&mut placed, &raw);
+    let mut called = placed
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, name, ..))| Some(name.as_str()) == wanted)
+        .map(|(k, _)| k);
+    let by_name = called.next().filter(|_| called.next().is_none());
+    let chosen: Vec<_> = match by_name.or(index) {
+        Some(k) if k < placed.len() => vec![placed[k].clone()],
         _ => placed,
     };
+    let colours = raw.colours();
     let mut converted: std::collections::HashMap<u64, Vec<(Solid, Option<String>, usize)>> =
         std::collections::HashMap::new();
     let compressed_of = |id: u64| -> Result<StepTrimmedSolid> {
@@ -1320,6 +1392,7 @@ fn read_step(path: &std::path::Path, pick: Option<usize>) -> Result<Vec<StepSoli
                 found
             }
         };
+        let colour = raw.colour_of_solid(id, &colours);
         for (solid, failure, filled) in found {
             let placed = if matrix == Matrix4::identity() {
                 solid
@@ -1333,10 +1406,11 @@ fn read_step(path: &std::path::Path, pick: Option<usize>) -> Result<Vec<StepSoli
                 solid: placed,
                 failure,
                 filled,
+                colour,
             });
         }
     }
-    Ok(out)
+    Ok((out, by_name.is_some()))
 }
 
 pub(crate) use gcad_mesh::args::colour_text;

@@ -403,7 +403,7 @@ Assemblies are `.gasm` files. They bring in the bodies of `.gcad` part files and
 | simulation parts export | supported | `gcad export wind.gsim parts.stl` writes the parts the simulation keeps after `leave` | `output::simulation_parts_export` |
 | PNG views | supported | `gcad render part.gcad part.png` | `output::png` |
 | turntable and pose sheets | supported | `gcad render f.gcad sheet.png --turns 8 --clip walk --times 0,0.25,0.5`: views round the model, one row per clip time, framed the same in every cell | `output::turntable_sheet_has_a_cell_per_angle_and_pose` |
-| STEP import | supported | `import part.step`, `import vendor.step solid=2` | `output::step_import`, `output::step_import_from_opencascade`, `output::step_import_asks_which_solid`, `output::step_import_boxes_what_it_cannot_read`, `output::step_import_reads_a_revolved_circle`, `output::step_import_leaves_unreadable_cavities_solid` |
+| STEP import | supported | `import part.step`, `import vendor.step solid=2`, `import box.step solid=lid`, names and colours kept | `output::step_import`, `output::step_import_from_opencascade`, `output::step_import_asks_which_solid`, `output::step_import_boxes_what_it_cannot_read`, `output::step_import_reads_a_revolved_circle`, `output::step_import_leaves_unreadable_cavities_solid`, `output::step_round_trip_keeps_body_names_and_colours`, `output::step_assembly_round_trip_keeps_instance_colours` |
 | STEP instances placed | supported | `import rig.step solid=4` puts a repeated part where the file places it | `output::step_import_places_instances` |
 | OBJ export | supported | `gcad export part.gcad part.obj` | `output::obj` |
 | 3MF export | supported | `gcad export part.gcad part.3mf` | `output::three_mf`, `output::three_mf_names_the_bodies` |
@@ -667,7 +667,7 @@ Architecture stage E (gcad #352).
 | IFC element classes | supported | slabs, roofs, stairs, railings, columns, beams, spaces with quantities | `arch::ifc_element_classes` |
 | stable GlobalIds | supported | ids derived from element names | `arch::ifc_global_ids_are_stable` |
 | IFC syntax | supported | unique ids, balanced parentheses, every reference defined | `arch::ifc_step_syntax_is_valid` |
-| IFC import | supported | `import model.ifc` as a read-only underlay | `arch::ifc_round_trip` |
+| IFC import | supported | `import model.ifc` as a read-only underlay | `arch::ifc_round_trip`, `arch::ifc_reimport_of_the_example_house_keeps_every_body`, `arch::ifc_import_names_the_bodies_it_leaves_out` |
 | IFC checks | supported | `gcad check house.ifc` | `arch::ifc_check_finds_orphans` |
 | IFC volumes | supported | element volumes read by IfcOpenShell match the bodies within 0.5 percent | `arch::ifc_volumes_match_ifcopenshell` |
 | image underlays | supported | `underlay plan.png scale=1:100 dpi=100` | `arch::image_underlay` |
@@ -776,6 +776,7 @@ Point clouds, gcad #444 to #449. A cloud is a named body like a mesh: `scan: clo
 | plane peeling | supported | `fit scan plane tol=0.5 into=f all max=20` | `clouds::fit_all_finds_six_planes_on_a_scanned_box` |
 | cylinder | supported | `fit scan cylinder tol=0.5 into=c`, `c.radius`, `c.axis` | `clouds::fit_cylinder_finds_radius_and_axis` |
 | sphere and cone | supported | `fit scan sphere\|cone tol=0.5 into=s` | `clouds::fit_sphere_and_cone` |
+| curved fits skip flat faces | supported | `fit s cylinder tol=0.05 into=c all` on a drilled plate finds the hole only; set `tol` to at least twice the noise | `clouds::a_drilled_plate_holds_one_cylinder_of_the_hole_radius`, `clouds::a_box_holds_no_curved_primitive`, `clouds::a_drilled_plate_holds_no_sphere_or_cone` |
 | clustering | supported | `cluster scan dist=5 min=100 into=parts` | `clouds::three_separated_blobs_cluster_into_three` |
 | region growing | supported | `grow scan angle=5 curvature=0.05 into=regions` | `clouds::region_growing_splits_a_box_into_its_faces` |
 | slices to sketches | supported | `slice scan plane=z offset=10 thickness=1 into=s`, then `extrude 20` | `clouds::slice_of_a_scanned_extrusion_rebuilds_its_volume`, `clouds::slice_of_a_scanned_l_shaped_extrusion_keeps_its_concave_area` |

@@ -506,6 +506,53 @@ fn fit_cylinder_finds_radius_and_axis() {
     assert!(value(&model, "c.axis.z").abs() >= 0.5f64.to_radians().cos());
 }
 
+fn scanned_part(name: &str, part: &str, noise: f64) -> String {
+    if noise > 0.0 {
+        return format!("body m\n{part}\ns: sample m count=40000 noise={noise}\nnormals s\n");
+    }
+    let path = scratch(&format!("{name}.stl"));
+    export(&build(part), &path);
+    format!("body m\nimport {path} mesh\ns: sample m count=40000\nnormals s\n")
+}
+
+const DRILLED_PLATE: &str = "rect 60 40\nbase: extrude 10\nplane base.end\ncircle d=12 at=10,0\ncut thru";
+
+#[test]
+fn a_drilled_plate_holds_one_cylinder_of_the_hole_radius() {
+    for noise in [0.0, 0.01, 0.02] {
+        let scan = scanned_part("drilled_plate", DRILLED_PLATE, noise);
+        let every = build(&format!("{scan}fit s cylinder tol=0.05 into=c all max=10"));
+        assert_eq!(value(&every, "c.count"), 1.0, "noise {noise}");
+        near(value(&every, "c1.radius"), 6.0, 0.06);
+        for seed in 1..=3 {
+            let one = build(&format!("{scan}fit s cylinder tol=0.05 seed={seed} into=c"));
+            near(value(&one, "c.radius"), 6.0, 0.06);
+        }
+    }
+}
+
+#[test]
+fn a_box_holds_no_curved_primitive() {
+    for noise in [0.0, 0.01, 0.02] {
+        let scan = scanned_part("bare_box", "rect 60 40\nextrude 10", noise);
+        for kind in ["cylinder", "sphere", "cone"] {
+            for all in ["", " all max=10"] {
+                let message = failure(&format!("{scan}fit s {kind} tol=0.05 into=c{all}"));
+                assert!(message.contains(&format!("no {kind} found")), "noise {noise}: {message}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drilled_plate_holds_no_sphere_or_cone() {
+    let scan = scanned_part("drilled_plate_round", DRILLED_PLATE, 0.0);
+    for kind in ["sphere", "cone"] {
+        let message = failure(&format!("{scan}fit s {kind} tol=0.05 into=c"));
+        assert!(message.contains(&format!("no {kind} found")), "{message}");
+    }
+}
+
 #[test]
 fn fit_sphere_and_cone() {
     let model = build("scan: cloud_synthetic sphere r=25 noise=0.2\nfit scan sphere tol=0.5 into=s");

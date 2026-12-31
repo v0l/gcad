@@ -1,7 +1,10 @@
 use crate::cloud::{Cloud, P3};
-use crate::ops::{Rng, cross, dot, fit_plane, par_map, sub, unit_or_zero};
+use crate::kdtree::KdTree;
+use crate::ops::{Rng, cross, dot, fit_plane, neighbour_distance, par_map, sub, unit_or_zero};
+use crate::segment::cluster_where;
 
 const ALIGN: f64 = 0.85;
+pub const NORMAL_NEIGHBOURS: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -98,6 +101,26 @@ impl Primitive {
                 perp * theta.cos() - along * theta.sin()
             }
         }
+    }
+
+    fn kind(&self) -> Kind {
+        match self {
+            Primitive::Plane { .. } => Kind::Plane,
+            Primitive::Sphere { .. } => Kind::Sphere,
+            Primitive::Cylinder { .. } => Kind::Cylinder,
+            Primitive::Cone { .. } => Kind::Cone,
+        }
+    }
+
+    fn refined(&self, cloud: &Cloud, among: &[usize], tol: f64) -> Primitive {
+        let points: Vec<P3> = within(self, cloud, among, tol * self.kind().widening()[0])
+            .iter()
+            .map(|&i| cloud.positions[i])
+            .collect();
+        if points.len() < 6 {
+            return *self;
+        }
+        refine(*self, &points)
     }
 
     pub fn normal_at(&self, p: P3) -> P3 {
@@ -466,6 +489,94 @@ fn within(primitive: &Primitive, cloud: &Cloud, among: &[usize], tol: f64) -> Ve
         .collect()
 }
 
+fn link(cloud: &Cloud) -> f64 {
+    neighbour_distance(cloud, NORMAL_NEIGHBOURS).unwrap_or(0.0)
+}
+
+fn saturates(
+    primitive: &Primitive,
+    cloud: &Cloud,
+    among: &[usize],
+    tol: f64,
+    link: f64,
+) -> bool {
+    if matches!(primitive, Primitive::Plane { .. }) {
+        return true;
+    }
+    let wide = primitive.kind().widening()[0];
+    let count = support(primitive, cloud, among, tol, tol, link).len();
+    let grown = support(primitive, cloud, among, tol * wide, tol, link).len();
+    (grown as f64) <= count as f64 * wide.sqrt().sqrt()
+}
+
+fn curved(points: &[P3], tol: f64) -> bool {
+    let plane = fit_plane(points);
+    let square: f64 = points
+        .iter()
+        .map(|p| dot(plane.normal, sub(*p, plane.centroid)).powi(2))
+        .sum();
+    square > points.len() as f64 * tol * tol
+}
+
+fn support(
+    primitive: &Primitive,
+    cloud: &Cloud,
+    among: &[usize],
+    band: f64,
+    tol: f64,
+    link: f64,
+) -> Vec<usize> {
+    let near = within(primitive, cloud, among, band);
+    let radius = match *primitive {
+        Primitive::Plane { .. } => return near,
+        Primitive::Sphere { radius, .. } | Primitive::Cylinder { radius, .. } => radius,
+        Primitive::Cone { .. } => f64::INFINITY,
+    };
+    if radius <= link {
+        return Vec::new();
+    }
+    let aligned = |a: usize, b: usize| {
+        let (m, n) = (normal_of(cloud, near[a]), normal_of(cloud, near[b]));
+        dot(m, m) < 0.5 || dot(n, n) < 0.5 || dot(m, n).abs() >= ALIGN
+    };
+    let Ok(patches) = cluster_where(&cloud.select(&near), link, 1, aligned) else {
+        return Vec::new();
+    };
+    let mut kept: Vec<usize> = patches
+        .iter()
+        .filter(|patch| {
+            let points: Vec<P3> = patch.iter().map(|&k| cloud.positions[near[k]]).collect();
+            curved(&points, tol)
+        })
+        .flat_map(|patch| patch.iter().map(|&k| near[k]))
+        .collect();
+    kept.sort_unstable();
+    kept
+}
+
+struct Neighbours {
+    tree: KdTree,
+    reach: f64,
+    levels: usize,
+}
+
+impl Neighbours {
+    fn new(cloud: &Cloud, reach: f64) -> Neighbours {
+        let span = cloud.bounds().map_or(0.0, |(lo, hi)| norm(sub(hi, lo)));
+        Neighbours {
+            tree: KdTree::build(&cloud.positions),
+            reach,
+            levels: (span / reach).max(1.0).log2().ceil() as usize + 1,
+        }
+    }
+
+    fn pick(&self, rng: &mut Rng, around: P3, len: usize) -> Vec<usize> {
+        let reach = self.reach * 2f64.powi(rng.below(self.levels) as i32);
+        let near = self.tree.within(around, reach);
+        (0..len).map(|_| near[rng.below(near.len())]).collect()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Found {
     pub primitive: Primitive,
@@ -486,33 +597,56 @@ pub fn fit_one(
     let mut rng = Rng::new(seed);
     let stride = (among.len() / 4000).max(1);
     let probe: Vec<usize> = among.iter().step_by(stride).copied().collect();
+    let (full_link, probe_link, local) = if kind == Kind::Plane {
+        (0.0, 0.0, None)
+    } else {
+        let sparse = cloud.select(&probe);
+        let probe_link = link(&sparse);
+        let local = (probe_link > 0.0).then(|| Neighbours::new(&sparse, probe_link));
+        (link(&cloud.select(among)), probe_link, local)
+    };
     let mut best: Option<(Primitive, usize)> = None;
-    for _ in 0..kind.rounds() {
-        let pick: Vec<usize> = (0..kind.sample())
+    for round in 0..kind.rounds() {
+        let mut pick: Vec<usize> = (0..kind.sample())
             .map(|_| among[rng.below(among.len())])
             .collect();
+        if let Some(local) = local.as_ref().filter(|_| round % 2 == 1) {
+            let partners = local.pick(&mut rng, cloud.positions[pick[0]], pick.len() - 1);
+            for (slot, k) in pick[1..].iter_mut().zip(partners) {
+                *slot = probe[k];
+            }
+        }
         let Some(candidate) = hypothesis(kind, cloud, &pick) else {
             continue;
         };
-        let score = probe
+        let mut score = probe
             .iter()
             .filter(|&&i| is_inlier(&candidate, cloud, i, tol))
             .count();
-        if best.is_none_or(|(_, s)| score > s) {
+        if best.is_some_and(|(_, s)| score <= s) {
+            continue;
+        }
+        if kind != Kind::Plane {
+            score = support(&candidate, cloud, &probe, tol, tol, probe_link).len();
+            if !saturates(&candidate.refined(cloud, &probe, tol), cloud, &probe, tol, probe_link) {
+                continue;
+            }
+        }
+        if score > 0 && best.is_none_or(|(_, s)| score > s) {
             best = Some((candidate, score));
         }
     }
     let (mut primitive, _) = best?;
     for factor in kind.widening() {
-        let inliers = within(&primitive, cloud, among, tol * factor);
+        let inliers = support(&primitive, cloud, among, tol * factor, tol, full_link);
         if inliers.len() < 6 {
             return None;
         }
         let points: Vec<P3> = inliers.iter().map(|&i| cloud.positions[i]).collect();
         primitive = refine(primitive, &points);
     }
-    let inliers = within(&primitive, cloud, among, tol);
-    if inliers.is_empty() {
+    let inliers = support(&primitive, cloud, among, tol, tol, full_link);
+    if inliers.len() < 6 || !saturates(&primitive, cloud, among, tol, full_link) {
         return None;
     }
     let rms = (inliers
