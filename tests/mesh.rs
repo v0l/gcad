@@ -346,7 +346,12 @@ fn mesh_import_glb_keeps_the_rig_clips_and_morph_targets() {
 fn an_imported_rig_follows_decimate_finish_and_move() {
     let path = rigged_glb("followed.glb");
     let want = at_the_end(&build(&format!("import {path}")));
-    for line in ["decimate 50%", "finish decimate=50%", "subdivide 1"] {
+    for line in [
+        "decimate 50%",
+        "finish decimate=50%",
+        "subdivide 1",
+        "remesh dynamesh 0.6",
+    ] {
         let got = at_the_end(&build(&format!("import {path}\n{line}")));
         assert_ne!(got.triangles.len(), want.triangles.len(), "{line}");
         let surface = gcad::mesh::grid::Surface::new(&want);
@@ -357,6 +362,9 @@ fn an_imported_rig_follows_decimate_finish_and_move() {
             .fold(0.0, f64::max);
         assert!(off < 0.1, "{line}: a posed vertex is {off} off the posed surface");
     }
+    let got = at_the_end(&build(&format!("import {path}\nmirror yz offset=20")));
+    assert_eq!(got.triangles.len(), want.triangles.len() * 2);
+    near(got.volume(), want.volume() * 2.0, 1.0e-6);
     let got = at_the_end(&build(&format!("import {path}\nmove 5,0,0")));
     for (a, b) in want.positions.iter().zip(&got.positions) {
         assert!((a[0] + 5.0 - b[0]).abs() < 1.0e-6 && (a[2] - b[2]).abs() < 1.0e-6);
