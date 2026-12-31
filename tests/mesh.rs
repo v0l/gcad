@@ -254,7 +254,7 @@ fn textured_glb() -> Vec<u8> {
     bin.extend(positions.iter().flat_map(|v| v.to_le_bytes()));
     bin.extend(uvs.iter().flat_map(|v| v.to_le_bytes()));
     bin.extend(png.get_ref());
-    while bin.len() % 4 != 0 {
+    while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
     let doc = serde_json::json!({
@@ -278,7 +278,7 @@ fn textured_glb() -> Vec<u8> {
         "buffers": [{"byteLength": bin.len()}]
     });
     let mut json = serde_json::to_vec(&doc).expect("json");
-    while json.len() % 4 != 0 {
+    while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
     let mut out = b"glTF".to_vec();

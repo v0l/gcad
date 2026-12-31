@@ -19,6 +19,7 @@ pub struct Imported {
 }
 
 type Mat = [[f64; 4]; 4];
+type Influences = (Vec<[u16; 4]>, Vec<[f32; 4]>);
 
 const IDENTITY: Mat = [
     [1.0, 0.0, 0.0, 0.0],
@@ -159,7 +160,7 @@ impl<'a> Reader<'a> {
             if indices.iter().any(|&i| i as usize >= positions.len()) {
                 bail!("an index points past the last position");
             }
-            let skinned: Option<(Vec<[u16; 4]>, Vec<[f32; 4]>)> = reader
+            let skinned: Option<Influences> = reader
                 .read_joints(0)
                 .zip(reader.read_weights(0))
                 .filter(|_| !joints.is_empty())
@@ -259,9 +260,9 @@ impl<'a> Reader<'a> {
             let flip = skinned.is_none() && mirrors(&world);
             let corners: Vec<[u32; 3]> = match mode {
                 Mode::Triangles => indices
-                    .chunks_exact(3)
-                    .map(|t| [t[0], t[1], t[2]])
-                    .collect(),
+                    .as_chunks::<3>()
+                    .0
+                    .to_vec(),
                 Mode::TriangleStrip => indices
                     .windows(3)
                     .enumerate()
