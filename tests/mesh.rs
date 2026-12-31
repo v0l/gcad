@@ -307,6 +307,80 @@ fn mesh_import_glb_reads_node_transforms_and_textures() {
     );
 }
 
+const RIGGED: &str = "upper: limb 0,0,0 0,0,20 r=3\nlower: limb 0,0,20 0,0,40 r=3\nremesh 0.8\nbone b_up head=0,0,0 tail=0,0,20\nbone b_low parent=b_up tail=0,0,40\nskin auto\ncorrective bulge bone=b_low axis=x from=0 to=90\nselect sphere=0,0,20 r=5\ninflate 1\nclip bend fps=30\nkey t=0 bone=b_low rotate=0 axis=x\nkey t=1 bone=b_low rotate=80 axis=x\nkey t=0 bone=b_up move=0,0,0\nkey t=1 bone=b_up move=0,3,0\n";
+
+fn at_the_end(model: &Model) -> gcad::mesh::Mesh {
+    let (name, rest) = model.rest_meshes().pop().expect("a mesh");
+    let rig = model.rig_of(&name).expect("a rig");
+    let rig = rig.at(rig.clip("bend").expect("the clip"), 1.0);
+    assert!(rig.skin_fits(&rest));
+    rig.posed(&rest, &rig.pose)
+}
+
+fn rigged_glb(name: &str) -> String {
+    let path = scratch(name);
+    std::fs::write(&path, gcad::export::glb_of(&build(RIGGED)).expect("exports")).expect("writes");
+    path
+}
+
+#[test]
+fn mesh_import_glb_keeps_the_rig_clips_and_morph_targets() {
+    let path = rigged_glb("rigged.glb");
+    let lines = gcad::parse::parse_program(&format!("import {path}")).expect("parses");
+    let run = gcad::model::run(&lines);
+    let report = run.steps[0].1.as_ref().expect("imports");
+    assert!(
+        report.contains("2 bone(s), 1 clip(s), 1 morph target(s)") && !report.contains("not read"),
+        "{report}"
+    );
+    let (want, got) = (at_the_end(&build(RIGGED)), at_the_end(&run.model));
+    assert_eq!(got.triangles.len(), want.triangles.len());
+    near(got.volume(), want.volume(), 1.0e-4);
+    let ((a, b), (c, d)) = (want.bounds().expect("a"), got.bounds().expect("b"));
+    for k in 0..3 {
+        assert!((a[k] - c[k]).abs() < 1.0e-3 && (b[k] - d[k]).abs() < 1.0e-3);
+    }
+}
+
+#[test]
+fn an_imported_rig_follows_decimate_finish_and_move() {
+    let path = rigged_glb("followed.glb");
+    let want = at_the_end(&build(&format!("import {path}")));
+    for line in ["decimate 50%", "finish decimate=50%", "subdivide 1"] {
+        let got = at_the_end(&build(&format!("import {path}\n{line}")));
+        assert_ne!(got.triangles.len(), want.triangles.len(), "{line}");
+        let surface = gcad::mesh::grid::Surface::new(&want);
+        let off = got
+            .positions
+            .iter()
+            .map(|p| surface.closest(*p).expect("a surface").distance)
+            .fold(0.0, f64::max);
+        assert!(off < 0.1, "{line}: a posed vertex is {off} off the posed surface");
+    }
+    let got = at_the_end(&build(&format!("import {path}\nmove 5,0,0")));
+    for (a, b) in want.positions.iter().zip(&got.positions) {
+        assert!((a[0] + 5.0 - b[0]).abs() < 1.0e-6 && (a[2] - b[2]).abs() < 1.0e-6);
+    }
+}
+
+#[test]
+fn mesh_import_glb_keeps_uvs_and_the_texture_through_export() {
+    let path = scratch("textured-round.glb");
+    std::fs::write(&path, textured_glb()).expect("writes");
+    let first = build(&format!("import {path}"));
+    let again = scratch("textured-again.glb");
+    std::fs::write(&again, gcad::export::glb_of(&first).expect("exports")).expect("writes");
+    let second = build(&format!("import {again}"));
+    for model in [&first, &second] {
+        let mesh = mesh_of(model);
+        assert_eq!(mesh.uvs, vec![[[0.25, 0.5], [0.75, 0.5], [0.25, 0.5]]]);
+        let texture = mesh.texture_of(0).expect("a texture");
+        assert_eq!(texture.mime, "image/png");
+        assert_eq!(image::load_from_memory(&texture.bytes).expect("png").width(), 2);
+    }
+    assert_eq!(mesh_of(&first).textures, mesh_of(&second).textures);
+}
+
 #[test]
 fn import_of_an_unknown_extension_says_what_is_read() {
     let path = scratch("model.fbx");

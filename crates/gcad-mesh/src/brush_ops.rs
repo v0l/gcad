@@ -820,8 +820,9 @@ impl Scene {
             keep.colours = Some(colour_ids);
         }
         self.mesh_body.detail.full = Some(Arc::new(reference.clone()));
+        let note = self.mesh_body.rig.bend_note();
         let mesh = self.sculpted("finish")?;
-        Ok(mesh.finish_kept(&reference, target, max_error, &importance, &keep))
+        Ok(mesh.finish_kept(&reference, target, max_error, &importance, &keep) + note)
     }
 
     fn selection_for_brush(&mut self, op: &str) -> Result<Selection> {

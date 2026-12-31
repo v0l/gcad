@@ -409,7 +409,8 @@ impl Scene {
             let report = mesh.finish(&open, triangles, max_error);
             mesh.follow(&open, Some(&mut self.mesh_body.rig));
             self.mesh_body.detail.full.get_or_insert(open.clone());
-            reports.push(format!("body `{}`: {report}", self.body_name()));
+            let note = self.mesh_body.rig.bend_note();
+            reports.push(format!("body `{}`: {report}{note}", self.body_name()));
             self.mesh_body.mesh = Some(Arc::new(mesh));
         }
         let details = &mut self.details;
@@ -421,11 +422,12 @@ impl Scene {
                 let mesh = Arc::make_mut(mesh);
                 let report = mesh.finish(&reference, triangles, max_error);
                 let rig = rigs.iter_mut().find(|(n, _)| n == name).map(|(_, r)| r);
+                let note = rig.as_ref().map_or("", |r| r.bend_note());
                 mesh.follow(&reference, rig);
                 if let Some((_, d)) = details.iter_mut().find(|(n, _)| n == name) {
                     d.full.get_or_insert_with(|| Arc::new(reference));
                 }
-                format!("body `{name}`: {report}")
+                format!("body `{name}`: {report}{note}")
             })
             .collect();
         done.into_iter().chain(reports).collect()

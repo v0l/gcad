@@ -489,6 +489,14 @@ impl Rig {
         }
     }
 
+    pub fn bend_note(&self) -> &'static str {
+        if self.skin.is_some() {
+            "; the error is measured at rest, so check the bends with `pose`"
+        } else {
+            ""
+        }
+    }
+
     pub fn mirror_skin(&mut self, vertices: usize, axis: usize) {
         let partner: Vec<usize> = self
             .bones
