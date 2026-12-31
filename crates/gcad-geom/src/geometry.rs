@@ -590,37 +590,6 @@ fn drop_loose_slivers(points: &[Point3], triangles: &mut Vec<[usize; 3]>, tolera
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stray_flat_triangle_does_not_open_a_closed_mesh() {
-        let positions = [
-            [0.0, 0.0, 0.0],
-            [1000.0, 0.0, 0.0],
-            [0.0, 1000.0, 0.0],
-            [0.0, 0.0, 1000.0],
-            [2000.0, 0.0, 0.0],
-            [2000.0, 500.0, 500.0],
-            [2000.0, 1000.0, 1000.0],
-        ]
-        .map(|[x, y, z]| Point3::new(x, y, z))
-        .to_vec();
-        let faces = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2], [4, 6, 5]]
-            .map(|t: [usize; 3]| t.map(Into::into));
-        let mesh = PolygonMesh::new(
-            StandardAttributes {
-                positions,
-                uv_coords: Vec::new(),
-                normals: Vec::new(),
-            },
-            Faces::from_tri_and_quad_faces(faces.to_vec(), Vec::new()),
-        );
-        assert_eq!(welded(&mesh).1.len(), 4);
-    }
-}
-
 pub fn ray_hits(mesh: &PolygonMesh, origin: Point3, direction: Vector3) -> Vec<(f64, Vector3)> {
     let positions = mesh.positions();
     mesh.faces()
@@ -894,4 +863,35 @@ pub fn overlap_of(ma: &Meshed, mb: &Meshed, per_side: usize) -> f64 {
         }
     }
     total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stray_flat_triangle_does_not_open_a_closed_mesh() {
+        let positions = [
+            [0.0, 0.0, 0.0],
+            [1000.0, 0.0, 0.0],
+            [0.0, 1000.0, 0.0],
+            [0.0, 0.0, 1000.0],
+            [2000.0, 0.0, 0.0],
+            [2000.0, 500.0, 500.0],
+            [2000.0, 1000.0, 1000.0],
+        ]
+        .map(|[x, y, z]| Point3::new(x, y, z))
+        .to_vec();
+        let faces = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2], [4, 6, 5]]
+            .map(|t: [usize; 3]| t.map(Into::into));
+        let mesh = PolygonMesh::new(
+            StandardAttributes {
+                positions,
+                uv_coords: Vec::new(),
+                normals: Vec::new(),
+            },
+            Faces::from_tri_and_quad_faces(faces.to_vec(), Vec::new()),
+        );
+        assert_eq!(welded(&mesh).1.len(), 4);
+    }
 }
