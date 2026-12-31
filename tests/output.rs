@@ -1,6 +1,7 @@
 mod common;
 
 use common::*;
+use gcad::model::Model;
 use gcad::{export, render};
 
 #[test]
@@ -454,6 +455,111 @@ fn step_colours() {
             .expect("written")
             .contains("COLOUR_RGB")
     );
+}
+
+fn looks(model: &Model) -> Vec<(String, Option<[f64; 3]>)> {
+    let mut out: Vec<_> = model
+        .named_parts()
+        .into_iter()
+        .map(|(name, _, colour)| {
+            let colour = colour.map(|c| c.map(|v| (v * 1000.0).round() / 1000.0));
+            (name, colour)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+fn assembly_of(dir: &std::path::Path, name: &str, source: &str) -> (Model, std::path::PathBuf) {
+    let path = dir.join(name);
+    std::fs::write(&path, source).expect("assembly");
+    let run = gcad::model::run_path(&path, &[], None).expect("runs");
+    if let Some((line, Err(error))) = run.steps.last() {
+        panic!("line {} `{}`: {error:#}", line.number, line.text);
+    }
+    (run.model, path)
+}
+
+fn two_coloured_bodies(out: &str) {
+    let model = build(
+        "rect 10 10\nextrude 5\ncolor #3a6ea5\nbody lid\nplane XY offset=20\nrect 6 6\nextrude 3\ncolor red\n",
+    );
+    export::export_model(&model, std::path::Path::new("box.gcad"), out).expect("exports");
+}
+
+#[test]
+fn step_round_trip_keeps_body_names_and_colours() {
+    let first = scratch("two-first.step");
+    two_coloured_bodies(&first);
+    let blue = Some([0.227, 0.431, 0.647]);
+    let red = build("rect 1 1\nextrude 1\ncolor red").named_parts()[0].2;
+    let wanted = vec![("lid".to_string(), red), ("main".to_string(), blue)];
+
+    let error = failure(&format!("import {first}"));
+    assert!(
+        error.contains("1: `main`") && error.contains("2: `lid`"),
+        "{error}"
+    );
+    let error = failure(&format!("import {first} solid=base"));
+    assert!(
+        error.contains("`base`") && error.contains("`lid`"),
+        "{error}"
+    );
+    assert_volume(&build(&format!("import {first} solid=lid")), 108.0, 1.0e-6);
+    assert_volume(&build(&format!("import {first} solid=1")), 500.0, 1.0e-6);
+
+    let back = build(&format!(
+        "import {first} solid=main\nbody lid\nimport {first} solid=lid\n"
+    ));
+    assert_eq!(looks(&back), wanted);
+    let second = scratch("two-second.step");
+    export::export_model(&back, std::path::Path::new("back.gcad"), &second).expect("exports");
+    let again = build(&format!(
+        "import {second} solid=main\nbody lid\nimport {second} solid=lid\n"
+    ));
+    assert_eq!(looks(&again), wanted);
+
+    let dir = std::path::PathBuf::from(scratch("step_round_trip"));
+    std::fs::create_dir_all(&dir).expect("dir");
+    two_coloured_bodies(&dir.join("a.step").to_string_lossy());
+    let (model, path) = assembly_of(&dir, "a.gasm", "part c a.step\n");
+    let parts = looks(&model);
+    assert_eq!(
+        parts.iter().map(|p| p.1).collect::<Vec<_>>(),
+        vec![red, blue],
+        "{parts:?}"
+    );
+    assert!(
+        parts[0].0.ends_with("lid") && parts[1].0.ends_with("main"),
+        "{parts:?}"
+    );
+    let out = dir.join("b.step");
+    export::export_model(&model, &path, &out.to_string_lossy()).expect("exports");
+    let (model, _) = assembly_of(&dir, "b.gasm", "part c b.step\n");
+    assert_eq!(looks(&model), parts);
+}
+
+#[test]
+fn step_assembly_round_trip_keeps_instance_colours() {
+    let dir = screwed_plate("step_instance_colours")
+        .parent()
+        .expect("dir")
+        .to_path_buf();
+    let (model, path) = assembly_of(
+        &dir,
+        "painted.gasm",
+        "part plate plate.gcad\npart a pin.gcad\npart b pin.gcad\nmove b 20,0,0\ncolor b #00ff00\n",
+    );
+    let out = dir.join("painted.step");
+    export::export_model(&model, &path, &out.to_string_lossy()).expect("exports");
+    let (back, _) = assembly_of(&dir, "loaded.gasm", "part c painted.step\n");
+    let colours = |model: &Model| {
+        let mut all: Vec<String> = looks(model).iter().map(|p| format!("{:?}", p.1)).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(colours(&back), colours(&model));
+    assert!(looks(&back).iter().all(|p| p.1.is_some()));
 }
 
 fn screwed_plate(name: &str) -> std::path::PathBuf {

@@ -402,7 +402,7 @@ Assemblies are `.gasm` files. They bring in the bodies of `.gcad` part files and
 | simulation parts export | supported | `gcad export wind.gsim parts.stl` writes the parts the simulation keeps after `leave` | `output::simulation_parts_export` |
 | PNG views | supported | `gcad render part.gcad part.png` | `output::png` |
 | turntable and pose sheets | supported | `gcad render f.gcad sheet.png --turns 8 --clip walk --times 0,0.25,0.5`: views round the model, one row per clip time, framed the same in every cell | `output::turntable_sheet_has_a_cell_per_angle_and_pose` |
-| STEP import | supported | `import part.step`, `import vendor.step solid=2` | `output::step_import`, `output::step_import_from_opencascade`, `output::step_import_asks_which_solid`, `output::step_import_boxes_what_it_cannot_read`, `output::step_import_reads_a_revolved_circle`, `output::step_import_leaves_unreadable_cavities_solid` |
+| STEP import | supported | `import part.step`, `import vendor.step solid=2`, `import box.step solid=lid`, names and colours kept | `output::step_import`, `output::step_import_from_opencascade`, `output::step_import_asks_which_solid`, `output::step_import_boxes_what_it_cannot_read`, `output::step_import_reads_a_revolved_circle`, `output::step_import_leaves_unreadable_cavities_solid`, `output::step_round_trip_keeps_body_names_and_colours`, `output::step_assembly_round_trip_keeps_instance_colours` |
 | STEP instances placed | supported | `import rig.step solid=4` puts a repeated part where the file places it | `output::step_import_places_instances` |
 | OBJ export | supported | `gcad export part.gcad part.obj` | `output::obj` |
 | 3MF export | supported | `gcad export part.gcad part.3mf` | `output::three_mf`, `output::three_mf_names_the_bodies` |
