@@ -118,7 +118,19 @@ pub(crate) fn y_up(p: P3) -> P3 {
     [p[0], p[2], -p[1]]
 }
 
-fn linear(c: f64) -> f64 {
+pub(crate) fn z_up(p: P3) -> P3 {
+    [p[0], -p[2], p[1]]
+}
+
+pub(crate) fn encoded(c: f64) -> f64 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+pub(crate) fn linear(c: f64) -> f64 {
     if c <= 0.04045 {
         c / 12.92
     } else {

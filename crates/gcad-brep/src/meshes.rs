@@ -197,7 +197,18 @@ impl Model {
             .extension()
             .map(|e| e.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default();
+        let mut surfaces = Vec::new();
+        let mut unread = Vec::new();
         let mut mesh = match ext.as_str() {
+            "glb" => {
+                let bytes = crate::host::read(path)
+                    .with_context(|| format!("reading {}", path.display()))?;
+                let file = gcad_mesh::gltf_read::read_glb(&bytes)
+                    .with_context(|| format!("reading {}", path.display()))?;
+                surfaces = file.surfaces;
+                unread = file.unread;
+                file.mesh
+            }
             "obj" => {
                 let text = crate::host::read_to_string(path)
                     .with_context(|| format!("reading {}", path.display()))?;
@@ -239,12 +250,21 @@ impl Model {
                 mesh.vertex_colours = file.colours.unwrap_or_default();
                 mesh
             }
-            other => bail!("`import ... mesh` reads .obj, .stl and .ply files, not `.{other}`"),
+            other => bail!("`import ... mesh` reads .glb, .obj, .stl and .ply files, not `.{other}`"),
         };
         if mesh.parts == ["mesh"] {
             mesh.parts = vec![label_of(line)];
         }
+        let parts = mesh.parts.clone();
         self.scene.mesh_body.mesh = Some(Arc::new(mesh));
-        self.scene.describe_mesh()
+        for (part, surface) in parts.iter().zip(surfaces) {
+            self.scene
+                .colour_mesh_part(part, surface.colour, None, None, surface.metal)?;
+        }
+        let mut report = self.scene.describe_mesh()?;
+        if !unread.is_empty() {
+            report.push_str(&format!("; not read: {}", unread.join(", ")));
+        }
+        Ok(report)
     }
 }
