@@ -34,7 +34,7 @@ tests/calc.rs calc: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered o
 tests/calc_thread.rs calc_thread: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/clouds_inspect.rs clouds_inspect: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/clouds_register.rs clouds_register: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-tests/clouds.rs clouds: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+tests/clouds.rs clouds: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/dependencies.rs dependencies: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/examples.rs examples: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 tests/features.rs features: ok. 88 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out

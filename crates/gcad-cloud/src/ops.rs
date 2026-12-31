@@ -691,6 +691,10 @@ pub fn merge_scans(parts: &[&Cloud]) -> Cloud {
 }
 
 pub fn mean_spacing(cloud: &Cloud) -> Option<f64> {
+    neighbour_distance(cloud, 1)
+}
+
+pub(crate) fn neighbour_distance(cloud: &Cloud, rank: usize) -> Option<f64> {
     if cloud.len() < 2 {
         return None;
     }
@@ -701,9 +705,11 @@ pub fn mean_spacing(cloud: &Cloud) -> Option<f64> {
         .collect();
     let nearest = par_map(picks.len(), |k| {
         let i = picks[k];
-        tree.nearest(cloud.positions[i], 2)
+        tree.nearest(cloud.positions[i], rank + 1)
             .into_iter()
-            .find(|(j, _)| *j != i)
+            .filter(|(j, _)| *j != i)
+            .take(rank)
+            .last()
             .map(|(_, d)| d)
     });
     let found: Vec<f64> = nearest.into_iter().flatten().collect();
