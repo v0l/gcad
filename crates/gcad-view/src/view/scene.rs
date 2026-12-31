@@ -17,20 +17,17 @@ pub enum Ink {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Finish([u32; 10]);
+pub struct Finish([u32; 14]);
+
+const MASKED: f32 = 1.0;
+const BLENDED: f32 = 2.0;
 
 impl Finish {
     fn new(finish: &crate::model::materials::Finish, colour: V3) -> Finish {
         let base = Ink::Body.shading().pbr();
         let or = |v: Option<f64>, default: f32| v.map_or(default, |v| v as f32);
         let glow = or(finish.emission, 0.0);
-        let linear = |c: f32| {
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
+        let linear = |c: f32| crate::gltf::linear(f64::from(c)) as f32;
         let values = [
             or(finish.roughness, base.roughness),
             or(finish.metallic, base.metallic),
@@ -42,8 +39,43 @@ impl Finish {
             linear(colour[0]) * glow,
             linear(colour[1]) * glow,
             linear(colour[2]) * glow,
+            base.normal_scale,
+            base.occlusion_strength,
+            0.0,
+            0.0,
         ];
         Finish(values.map(f32::to_bits))
+    }
+
+    fn mapped(mut self, maps: &crate::mesh::texture::Maps) -> Finish {
+        let strength = |map: &Option<crate::mesh::texture::Map>| {
+            map.as_ref().map_or(1.0, |m| m.strength as f32)
+        };
+        if maps.glow_colour != [0.0; 3] {
+            for (slot, c) in self.0[7..10].iter_mut().zip(maps.glow_colour) {
+                *slot = (c as f32).to_bits();
+            }
+        }
+        self.0[10] = strength(&maps.normal).to_bits();
+        self.0[11] = strength(&maps.occlusion).clamp(0.0, 1.0).to_bits();
+        self
+    }
+
+    fn faded(mut self, alpha: crate::mesh::texture::Alpha) -> Finish {
+        use crate::mesh::texture::Alpha;
+        let [mode, cutoff] = match alpha {
+            Alpha::Opaque => [0.0, 0.0],
+            Alpha::Mask(cutoff) => [MASKED, cutoff as f32],
+            Alpha::Blend => [BLENDED, 0.0],
+        };
+        self.0[12] = mode.to_bits();
+        self.0[13] = cutoff.to_bits();
+        self
+    }
+
+    fn dark(mut self) -> Finish {
+        self.0[7..10].fill(0.0f32.to_bits());
+        self
     }
 
     fn pbr(&self) -> Pbr {
@@ -58,8 +90,19 @@ impl Finish {
             r,
             g,
             b,
+            normal_scale,
+            occlusion_strength,
+            mode,
+            cutoff,
         ] = self.0.map(f32::from_bits);
         Pbr {
+            normal_scale,
+            occlusion_strength,
+            alpha: match mode {
+                MASKED => viewer3d::AlphaMode::Mask { cutoff },
+                BLENDED => viewer3d::AlphaMode::Blend,
+                _ => viewer3d::AlphaMode::Opaque,
+            },
             roughness,
             metallic,
             specular,
@@ -479,6 +522,7 @@ fn describe_source(source: &crate::model::Source) -> String {
 fn mesh_inks(model: &Model, name: &str, mesh: &crate::mesh::Mesh, tints: &[V3]) -> Vec<Ink> {
     let finish = model.materials.get(name).and_then(|m| m.finish.clone());
     let gloss = model.part_gloss_of(name, mesh);
+    let shine = model.scene.part_shine_of(name, mesh);
     (0..mesh.parts.len().max(1))
         .map(|part| {
             let g: f64 = if part < gloss.len() { gloss[part] } else { 0.0 };
@@ -488,9 +532,22 @@ fn mesh_inks(model: &Model, name: &str, mesh: &crate::mesh::Mesh, tints: &[V3]) 
             } else {
                 base.roughness
             };
-            let finish = crate::model::materials::Finish { roughness, ..base };
+            let mut finish = crate::model::materials::Finish { roughness, ..base };
+            let maps = mesh.maps_of(part);
+            let mapped = maps.is_some_and(|m| m.metal_rough.is_some());
+            if let Some(s) = shine.get(part).filter(|s| mapped || s.metal > 0.0) {
+                finish.metallic = Some(s.metal);
+                finish.roughness = Some(s.rough);
+            }
             let tint = tints.get(part).copied().unwrap_or(BODY);
-            Ink::Finished(Finish::new(&finish, tint))
+            let mut out = Finish::new(&finish, tint);
+            if let Some(maps) = maps {
+                out = out.mapped(maps);
+            }
+            if let Some(picture) = mesh.texture_of(part).filter(|_| mesh.has_uvs()) {
+                out = out.faded(picture.alpha);
+            }
+            Ink::Finished(out)
         })
         .collect()
 }
@@ -500,6 +557,33 @@ pub struct Rigged {
     pub rest: Arc<crate::mesh::Mesh>,
     pub rig: crate::mesh::rig::Rig,
     pub slots: Vec<(usize, Vec<u32>)>,
+}
+
+pub fn traceable(scene: &viewer3d::Scene<Ink>) -> Option<Arc<viewer3d::Scene<Ink>>> {
+    if !scene.uses_extra_maps() && !scene.uses_material_alpha() {
+        return None;
+    }
+    let mut surfaces = scene.surfaces.clone();
+    for surface in &mut surfaces {
+        surface.occlusion_map = None;
+        if let Ink::Finished(finish) = surface.material {
+            let finish = finish.faded(crate::mesh::texture::Alpha::Opaque);
+            surface.material = Ink::Finished(if surface.emission_map.is_some() {
+                finish.dark()
+            } else {
+                finish
+            });
+        }
+        surface.emission_map = None;
+    }
+    Some(Arc::new(viewer3d::Scene {
+        surfaces,
+        lines: scene.lines.clone(),
+        images: scene.images.clone(),
+        centre: scene.centre,
+        radius: scene.radius,
+        ..Default::default()
+    }))
 }
 
 pub fn posed_scene(scene: &Scene, playback: &super::anim::Playback) -> Arc<viewer3d::Scene<Ink>> {
@@ -545,6 +629,7 @@ struct MeshLook<'a> {
     colours: &'a [[f64; 3]],
     inks: &'a [Ink],
     tints: &'a [V3],
+    skins: &'a [Option<super::textures::Skin>],
 }
 
 fn mesh_surfaces(
@@ -559,11 +644,11 @@ fn mesh_surfaces(
     let tints = look.tints;
     let normals = mesh.vertex_normals();
     let point = |p: crate::mesh::P3| [p[0] as f32, p[1] as f32, p[2] as f32];
-    let mut by_part: Vec<Vec<[u32; 3]>> = vec![Vec::new(); mesh.parts.len().max(1)];
+    let mut by_part: Vec<Vec<(usize, [u32; 3])>> = vec![Vec::new(); mesh.parts.len().max(1)];
     let last = by_part.len() - 1;
-    for &t in &mesh.triangles {
+    for (face, &t) in mesh.triangles.iter().enumerate() {
         let label = mesh.labels[t[0] as usize] as usize;
-        by_part[label.min(last)].push(t);
+        by_part[label.min(last)].push((face, t));
     }
     let picked = |t: &[u32; 3]| {
         selected.is_some_and(|(weights, _)| {
@@ -576,7 +661,7 @@ fn mesh_surfaces(
         }
         let area: f64 = triangles
             .iter()
-            .map(|&t| {
+            .map(|&(_, t)| {
                 let [a, b, c] = mesh.corners(t);
                 crate::mesh::length(crate::mesh::cross(
                     crate::mesh::sub(b, a),
@@ -598,8 +683,16 @@ fn mesh_surfaces(
                 group: body,
                 ..Default::default()
             };
+            let skin = look.skins.get(part).copied().flatten().filter(|_| !highlit);
+            if let Some(skin) = skin {
+                skin.dress(&mut surface);
+            }
             let mut vertices = Vec::new();
-            for t in triangles.iter().filter(|t| picked(t) == highlit) {
+            for (face, t) in triangles.iter().filter(|(_, t)| picked(t) == highlit) {
+                if let Some(skin) = skin {
+                    let uvs = mesh.uvs[*face].map(|uv| skin.window.place(uv));
+                    surface.uvs.extend(uvs);
+                }
                 for &i in t {
                     surface.positions.push(point(mesh.positions[i as usize]));
                     surface.normals.push(point(normals[i as usize]));
@@ -706,7 +799,11 @@ pub fn build_lod(
             .zip(highlights.last())
             .map(|(s, h)| (s.weights.as_slice(), h.colour));
         let inks = mesh_inks(model, name, mesh, &tints);
+        let skins: Vec<_> = (0..mesh.parts.len())
+            .map(|part| textures.skin(mesh, part, tints.as_slice().get(part).copied().unwrap_or([1.0; 3])))
+            .collect();
         let look = MeshLook {
+            skins: &skins,
             colours,
             inks: &inks,
             tints: &tints,
@@ -715,6 +812,9 @@ pub fn build_lod(
         let slots = mesh_surfaces(mesh, body, &look, selected, &mut surfaces, &mut scene.faces);
         if let Some(finish) = model.materials.get(name).and_then(|m| m.finish.as_ref()) {
             for index in first..surfaces.len() {
+                if !surfaces[index].uvs.is_empty() {
+                    continue;
+                }
                 if let Some(binding) = textures.binding(finish, surfaces[index].colour) {
                     super::textures::apply(
                         &mut surfaces[index..index + 1],
@@ -1400,6 +1500,76 @@ mod tests {
         let lines = crate::parse::parse_program(source).expect("parses");
         let model = crate::model::run(&lines).model;
         super::build(&model, &[], &[], [1.0, 0.0, 0.0])
+    }
+
+    fn skinned_scene(maps: crate::mesh::texture::Maps, wrap: [u32; 2]) -> super::Scene {
+        use crate::mesh::texture::{Alpha, Texture};
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 60, 128, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let picture = std::sync::Arc::new(Texture {
+            name: "p".into(),
+            mime: "image/png".into(),
+            bytes: png.into_inner(),
+            wrap,
+            mag_filter: None,
+            min_filter: None,
+            alpha: Alpha::Mask(0.5),
+            double_sided: false,
+        });
+        let maps = crate::mesh::texture::Maps {
+            normal: Some(crate::mesh::texture::Map {
+                texture: picture.clone(),
+                strength: 0.5,
+            }),
+            ..maps
+        };
+        let mesh = crate::mesh::Mesh {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            triangles: vec![[0, 1, 2]],
+            labels: vec![0; 3],
+            parts: vec!["p".into()],
+            uvs: vec![[[0.0, 0.0], [2.0, 0.0], [0.0, 1.0]]],
+            textures: vec![Some(picture)],
+            maps: vec![Some(std::sync::Arc::new(maps))],
+            ..Default::default()
+        };
+        let lines = crate::parse::parse_program("blob 0,0,0 r=1\nremesh 1").unwrap();
+        let mut model = crate::model::run(&lines).model;
+        model.scene.mesh_body.mesh = Some(std::sync::Arc::new(mesh));
+        super::build(&model, &[], &[], [1.0, 0.0, 0.0])
+    }
+
+    #[test]
+    fn an_imported_image_and_its_maps_reach_the_viewer() {
+        use egui_bench::viewer3d::{AlphaMode, Material};
+        let maps = crate::mesh::texture::Maps {
+            glow_colour: [2.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        let scene = skinned_scene(maps, [10497; 2]);
+        let surface = &scene.mesh.surfaces[0];
+        assert_eq!(surface.uvs, [[0.0, 0.0], [2.0, 0.0], [0.0, 1.0]]);
+        let image = &scene.mesh.images[surface.texture.unwrap()];
+        assert_eq!((image.width, image.height), (2, 2));
+        let normal = &scene.mesh.images[surface.normal_map.unwrap()];
+        assert_eq!(normal.rgba[..4], [200, 195, 128, 255]);
+        let pbr = surface.material.pbr();
+        assert_eq!((pbr.normal_scale, pbr.emission), (0.5, [2.0, 0.0, 0.0]));
+        assert_eq!(pbr.alpha, AlphaMode::Mask { cutoff: 0.5 });
+        let traced = super::traceable(&scene.mesh).unwrap();
+        assert!(!traced.uses_material_alpha() && !traced.uses_extra_maps());
+        assert!(traced.surfaces[0].texture.is_some());
+    }
+
+    #[test]
+    fn a_clamped_image_is_unrolled_over_the_uvs_it_covers() {
+        let scene = skinned_scene(Default::default(), [33071, 33071]);
+        let surface = &scene.mesh.surfaces[0];
+        assert_eq!(surface.uvs, [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        let image = &scene.mesh.images[surface.texture.unwrap()];
+        assert_eq!((image.width, image.height), (4, 2));
     }
 
     #[test]

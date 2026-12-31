@@ -176,6 +176,10 @@ pub fn recolour(
                 })
                 .collect();
             surface.texture = None;
+            surface.normal_map = None;
+            surface.metal_rough_map = None;
+            surface.occlusion_map = None;
+            surface.emission_map = None;
             surface.material = Ink::Body;
         }
     }

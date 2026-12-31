@@ -14,7 +14,7 @@ gcad-drafting.workspace = true
 gcad-geom.workspace = true
 gcad-host.workspace = true
 tracing = "0.1"
-gcad-mesh = { workspace = true, features = ["parallel"] }
+gcad-mesh = { workspace = true, features = ["parallel", "glb-read"] }
 gcad-parse.workspace = true
 gcad-plot.workspace = true
 gcad-render.workspace = true

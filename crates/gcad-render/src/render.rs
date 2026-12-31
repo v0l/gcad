@@ -1,4 +1,5 @@
 use crate::geometry;
+use crate::paint::{Gallery, Paint, Touch, Wrapped, directions};
 use anyhow::Result;
 use gcad_mesh::interp::Shine;
 use image::{Rgb, RgbImage};
@@ -120,6 +121,7 @@ impl Canvas {
         normals: [Vector3; 3],
         shine: Shine,
         light: &Light,
+        cover: Option<Wrapped<'_>>,
     ) {
         let low = |f: fn(&(f64, f64, f64)) -> f64| {
             p.iter()
@@ -159,8 +161,6 @@ impl Canvas {
                 if z < self.depth[index] {
                     continue;
                 }
-                self.depth[index] = z;
-                self.slope[index] = slope;
                 let normal = normals[0] * w0 + normals[1] * w1 + normals[2] * w2;
                 let normal = if normal.magnitude2() > 1.0e-24 {
                     normal.normalize()
@@ -169,7 +169,26 @@ impl Canvas {
                 };
                 let tint =
                     [0, 1, 2].map(|k| w0 * tints[0][k] + w1 * tints[1][k] + w2 * tints[2][k]);
-                self.colour[index] = light.shade(normal, tint, shine);
+                let colour = match &cover {
+                    None => light.shade(normal, tint, shine),
+                    Some(cover) => {
+                        let Some(touch) = cover.touch([w0, w1, w2], tint, normal, shine) else {
+                            continue;
+                        };
+                        let Touch {
+                            tint,
+                            normal,
+                            shine,
+                            shade,
+                            glow,
+                        } = touch;
+                        let lit = light.shade(normal, tint, shine);
+                        [0, 1, 2].map(|k| (lit[k] * shade + 255.0 * glow[k]).min(255.0))
+                    }
+                };
+                self.depth[index] = z;
+                self.slope[index] = slope;
+                self.colour[index] = colour;
             }
         }
     }
@@ -316,7 +335,7 @@ pub fn render_with_sun(
     toward_sun: [f64; 3],
     path: &str,
 ) -> Result<()> {
-    let gathered = Gathered::new(parts, meshes);
+    let gathered = Gathered::new(parts, meshes, &mut Gallery::default());
     let sun = Vector3::new(toward_sun[0], toward_sun[1], toward_sun[2]).normalize();
     let corners: Vec<[usize; 3]> = gathered.triangles.iter().map(|(c, _)| *c).collect();
     let map = crate::shadow::ShadowMap::new(&gathered.positions, &corners, sun);
@@ -331,7 +350,7 @@ pub fn render_with_meshes(
     meshes: &[ColouredMesh],
     path: &str,
 ) -> Result<()> {
-    let gathered = Gathered::new(parts, meshes);
+    let gathered = Gathered::new(parts, meshes, &mut Gallery::default());
     let (scene, bounds) = gathered.scene();
     draw_lit(&scene, bounds).save(path)?;
     Ok(())
@@ -388,7 +407,11 @@ pub fn render_sheet(
 ) -> Result<()> {
     anyhow::ensure!(turns >= 1, "a sheet needs at least one angle");
     anyhow::ensure!(!rows.is_empty(), "a sheet needs at least one pose");
-    let gathered: Vec<Gathered> = rows.iter().map(|m| Gathered::new(parts, m)).collect();
+    let mut gallery = Gallery::default();
+    let gathered: Vec<Gathered> = rows
+        .iter()
+        .map(|m| Gathered::new(parts, m, &mut gallery))
+        .collect();
     let bounds: BoundingBox<Point3> = gathered
         .iter()
         .flat_map(|g| {
@@ -414,18 +437,26 @@ pub fn render_sheet(
     Ok(())
 }
 
+type Cover = Option<(usize, [[f64; 2]; 3])>;
+
 struct Gathered {
     positions: Vec<Point3>,
     triangles: Vec<([usize; 3], [[f64; 3]; 3])>,
     normals: Vec<[Vector3; 3]>,
     shine: Vec<Shine>,
+    paints: Vec<Paint>,
+    covers: Vec<Cover>,
     edges: Vec<Vec<Point3>>,
     bounds: Vec<Point3>,
     outline: bool,
 }
 
 impl Gathered {
-    fn new(parts: &[(&Solid, Option<[f64; 3]>)], meshes: &[ColouredMesh]) -> Gathered {
+    fn new(
+        parts: &[(&Solid, Option<[f64; 3]>)],
+        meshes: &[ColouredMesh],
+        gallery: &mut Gallery,
+    ) -> Gathered {
         let solids: Vec<&Solid> = parts.iter().map(|(s, _)| *s).collect();
         let mut positions: Vec<Point3> = Vec::new();
         let mut triangles: Vec<([usize; 3], [[f64; 3]; 3])> = Vec::new();
@@ -451,6 +482,8 @@ impl Gathered {
             }
         }
         let mut shine: Vec<Shine> = vec![Shine::default(); triangles.len()];
+        let mut paints: Vec<Paint> = Vec::new();
+        let mut covers: Vec<Cover> = vec![None; triangles.len()];
         for (_, mesh, tints, glosses) in meshes {
             let base = positions.len();
             let at = |p: crate::mesh::P3| Point3::new(p[0], p[1], p[2]);
@@ -458,7 +491,16 @@ impl Gathered {
             let vertex_normals = mesh.vertex_normals();
             let fallback = [150.0 / 255.0, 175.0 / 255.0, 205.0 / 255.0];
             let tint_of = |i: u32| tints.get(i as usize).copied().unwrap_or(fallback);
-            for t in &mesh.triangles {
+            let own: Vec<Option<usize>> = (0..mesh.parts.len())
+                .map(|part| {
+                    paints.push(gallery.paint(mesh, part)?);
+                    Some(paints.len() - 1)
+                })
+                .collect();
+            for (face, t) in mesh.triangles.iter().enumerate() {
+                let part = mesh.labels[t[0] as usize] as usize;
+                let paint = own.get(part).copied().flatten();
+                covers.push(paint.map(|paint| (paint, mesh.uvs[face])));
                 let corners = t.map(|i| i as usize + base);
                 normals.push(t.map(|i| {
                     let n = vertex_normals[i as usize];
@@ -493,6 +535,8 @@ impl Gathered {
             triangles,
             normals,
             shine,
+            paints,
+            covers,
             edges,
             bounds,
             outline: !parts.is_empty(),
@@ -513,6 +557,8 @@ impl Gathered {
             floor: 0.3,
             edges_on_surface: true,
             shine: &self.shine,
+            paints: &self.paints,
+            covers: &self.covers,
             outline: self.outline,
             sun: None,
         };
@@ -612,6 +658,8 @@ fn draw_smooth(
         floor,
         edges_on_surface: false,
         shine: &[],
+        paints: &[],
+        covers: &[],
         outline: true,
         sun: None,
     };
@@ -627,6 +675,8 @@ struct Scene<'a> {
     floor: f64,
     edges_on_surface: bool,
     shine: &'a [Shine],
+    paints: &'a [Paint],
+    covers: &'a [Cover],
     outline: bool,
     sun: Option<(Vector3, &'a crate::shadow::ShadowMap)>,
 }
@@ -684,12 +734,18 @@ fn draw_view_framed(scene: &Scene, view: &View, center: Vector3, parts: f64) -> 
         } else {
             1.0
         };
+        let cover = scene.covers.get(k).copied().flatten();
         canvas.triangle(
             corners.map(|i| to_pixel(projected[i])),
             *tints,
             normals.map(|n| n * toward),
             scene.shine.get(k).copied().unwrap_or_default(),
             &light,
+            cover.map(|(paint, uvs)| Wrapped {
+                paint: &scene.paints[paint],
+                uvs,
+                along: directions(corners.map(|i| positions[i]), uvs),
+            }),
         );
     }
     if let Some((_, map)) = scene.sun {

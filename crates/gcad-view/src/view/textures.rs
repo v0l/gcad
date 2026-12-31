@@ -1,3 +1,5 @@
+use crate::gltf::{encoded, linear};
+use crate::mesh::texture::{CLAMP, Maps, MIRROR, Texture as Picture, wrapped};
 use crate::model::materials::Finish;
 use crate::model::texture::{Map, Texture};
 use egui_bench::viewer3d::{Image, Surface};
@@ -130,6 +132,154 @@ impl Library {
         };
         self.entries.push((texture.clone(), bits, binding));
         Some(binding)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Window {
+    pub low: [f64; 2],
+    pub tiles: [u32; 2],
+}
+
+impl Window {
+    fn of(uvs: &[[f64; 2]], wraps: &[[u32; 2]]) -> Window {
+        let mut out = Window {
+            low: [0.0; 2],
+            tiles: [1; 2],
+        };
+        for k in 0..2 {
+            let low = uvs.iter().map(|uv| uv[k]).fold(0.0, f64::min).floor();
+            let high = uvs.iter().map(|uv| uv[k]).fold(1.0, f64::max).ceil();
+            if low == 0.0 && high == 1.0 {
+                continue;
+            }
+            if wraps.iter().any(|w| w[k] == CLAMP) {
+                out.low[k] = low;
+                out.tiles[k] = (high - low) as u32;
+            } else if wraps.iter().any(|w| w[k] == MIRROR) {
+                out.tiles[k] = 2;
+            }
+        }
+        out
+    }
+
+    pub fn place(&self, uv: [f64; 2]) -> [f32; 2] {
+        [0, 1].map(|k| ((uv[k] - self.low[k]) / f64::from(self.tiles[k])) as f32)
+    }
+
+    fn unroll(&self, picture: &Picture, most: u32) -> Option<Image> {
+        let mut source = picture.decoded()?;
+        let own = [source.width(), source.height()];
+        let fit = [0, 1].map(|k| own[k].min(most / self.tiles[k]).max(1));
+        if fit != own {
+            let filter = image::imageops::FilterType::Triangle;
+            source = image::imageops::resize(&source, fit[0], fit[1], filter);
+        }
+        if self.tiles != [1; 2] {
+            let tile = source;
+            let [width, height] = [0, 1].map(|k| (fit[k] * self.tiles[k]).min(most));
+            source = image::RgbaImage::from_fn(width, height, |x, y| {
+                let at = [x, y];
+                let [x, y] = [0, 1].map(|k| {
+                    let v = self.low[k] + (f64::from(at[k]) + 0.5) / f64::from(fit[k]);
+                    let v = wrapped(v, picture.wrap[k]) * f64::from(fit[k]);
+                    (v as u32).min(fit[k] - 1)
+                });
+                *tile.get_pixel(x, y)
+            });
+        }
+        Some(Image {
+            width: source.width() as usize,
+            height: source.height() as usize,
+            rgba: source.into_raw(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Skin {
+    pub colour: Option<usize>,
+    pub normal: Option<usize>,
+    pub metal_rough: Option<usize>,
+    pub occlusion: Option<usize>,
+    pub emission: Option<usize>,
+    pub window: Window,
+}
+
+impl Skin {
+    pub fn dress<M>(&self, surface: &mut Surface<M>) {
+        surface.texture = self.colour;
+        surface.normal_map = self.normal;
+        surface.metal_rough_map = self.metal_rough;
+        surface.occlusion_map = self.occlusion;
+        surface.emission_map = self.emission;
+    }
+}
+
+fn factored(mut image: Image, factor: [f32; 3]) -> Image {
+    if factor == [1.0; 3] {
+        return image;
+    }
+    let tables = factor.map(|f| {
+        std::array::from_fn::<u8, 256, _>(|c| {
+            let value = linear(c as f64 / 255.0) * linear(f64::from(f));
+            (encoded(value) * 255.0).round() as u8
+        })
+    });
+    for pixel in image.rgba.as_chunks_mut::<4>().0 {
+        (0..3).for_each(|k| pixel[k] = tables[k][pixel[k] as usize]);
+    }
+    image
+}
+
+fn upright(mut image: Image) -> Image {
+    for pixel in image.rgba.as_chunks_mut::<4>().0 {
+        pixel[1] = 255 - pixel[1];
+    }
+    image
+}
+
+impl Library {
+    pub fn skin(&mut self, mesh: &crate::mesh::Mesh, part: usize, tint: [f32; 3]) -> Option<Skin> {
+        if !mesh.has_uvs() {
+            return None;
+        }
+        let picture = mesh.texture_of(part);
+        let maps: Maps = mesh.maps_of(part).map(|m| (**m).clone()).unwrap_or_default();
+        let slots = [&maps.normal, &maps.metal_rough, &maps.occlusion, &maps.glow];
+        let wraps: Vec<[u32; 2]> = slots
+            .iter()
+            .filter_map(|slot| Some(slot.as_ref()?.texture.wrap))
+            .chain(picture.map(|p| p.wrap))
+            .collect();
+        if wraps.is_empty() {
+            return None;
+        }
+        let uvs: Vec<[f64; 2]> = mesh
+            .triangles
+            .iter()
+            .zip(&mesh.uvs)
+            .filter(|(t, _)| mesh.labels[t[0] as usize] as usize == part)
+            .flat_map(|(_, uv)| *uv)
+            .collect();
+        let window = Window::of(&uvs, &wraps);
+        let most = wgpu::Limits::default().max_texture_dimension_2d;
+        let colour = picture
+            .and_then(|p| window.unroll(p, most))
+            .map(|image| self.add(factored(image, tint)));
+        let [normal, metal_rough, occlusion, emission] = slots
+            .map(|slot| window.unroll(&slot.as_ref()?.texture, most));
+        let normal = normal.map(|image| self.add(upright(image)));
+        let [metal_rough, occlusion, emission] =
+            [metal_rough, occlusion, emission].map(|image| image.map(|image| self.add(image)));
+        Some(Skin {
+            colour,
+            normal,
+            metal_rough,
+            occlusion,
+            emission,
+            window,
+        })
     }
 }
 

@@ -133,7 +133,7 @@ pub(crate) fn sizes_turned(s: P3) -> P3 {
 }
 
 #[cfg(feature = "glb-read")]
-pub(crate) fn encoded(c: f64) -> f64 {
+pub fn encoded(c: f64) -> f64 {
     if c <= 0.003_130_8 {
         c * 12.92
     } else {
@@ -141,7 +141,7 @@ pub(crate) fn encoded(c: f64) -> f64 {
     }
 }
 
-pub(crate) fn linear(c: f64) -> f64 {
+pub fn linear(c: f64) -> f64 {
     if c <= 0.04045 {
         c / 12.92
     } else {

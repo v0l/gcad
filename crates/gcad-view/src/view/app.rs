@@ -302,6 +302,7 @@ pub struct App {
     cloud_style: scene::CloudStyle,
     cloud_scene: Option<(u64, scene::CloudStyle, Arc<viewer3d::Scene<Ink>>)>,
     posed: Option<(u64, super::anim::Playback, Arc<viewer3d::Scene<Ink>>)>,
+    plain: Option<(u64, Arc<viewer3d::Scene<Ink>>)>,
     reels: Vec<Option<(usize, egui::TextureHandle)>>,
     opacity: f32,
     focus: Option<Focus>,
@@ -1042,6 +1043,7 @@ impl App {
             cloud_style: scene::CloudStyle::saved(),
             cloud_scene: None,
             posed: None,
+            plain: None,
             reels: Vec::new(),
             opacity: 0.25,
             focus: None,
@@ -2522,7 +2524,8 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     Line::new().legend("ghost opacity").size(11.0).show(ui);
-                    ui.add(egui::Slider::new(&mut self.opacity, 0.05..=0.95).show_value(false));
+                    ui.add(egui::Slider::new(&mut self.opacity, 0.05..=0.95).show_value(false))
+                        .on_hover_text("ghost opacity");
                 });
                 Line::new()
                     .legend("faces")
@@ -2880,7 +2883,7 @@ impl App {
                         .show(ui, duration, Some(clip.fps), super::timeline::Skin::Card);
                 }
                 if !rig.correctives.is_empty() {
-                    let (pose, _) = playback.pose(rig);
+                    let pose = playback.posed_rig(rig).pose;
                     for (c, w) in rig.correctives.iter().zip(rig.corrective_weights(&pose)) {
                         Line::new()
                             .legend(&c.name)
@@ -3019,6 +3022,21 @@ impl App {
         self.section = Some((axis, at, flip));
     }
 
+    fn needs_plain_maps(&self) -> bool {
+        let traced = self.traced && self.mode == viewer3d::RenderMode::Shaded;
+        traced || self.mode == viewer3d::RenderMode::Traversal || !viewer3d::installed()
+    }
+
+    fn prepare_scene(&mut self) {
+        let Some(scene) = self.shown_scene().filter(|_| self.needs_plain_maps()) else {
+            return;
+        };
+        if self.plain.as_ref().is_none_or(|(id, _)| *id != scene.id) {
+            let id = scene.id;
+            self.plain = Some((id, scene::traceable(&scene).unwrap_or(scene)));
+        }
+    }
+
     fn shown_scene(&mut self) -> Option<Arc<viewer3d::Scene<Ink>>> {
         let shown = self.shown.as_ref()?;
         if !shown.scene.clouds.is_empty() {
@@ -3098,6 +3116,10 @@ impl App {
                 scene.clone()
             }
             _ => shown.scene.mesh.clone(),
+        };
+        let scene = match &self.plain {
+            Some((id, plain)) if *id == scene.id && self.needs_plain_maps() => plain.clone(),
+            _ => scene,
         };
         Viewer::new(scene, self.cam)
             .looks(self.looks())
@@ -3607,7 +3629,7 @@ impl App {
                 ui.ctx().request_repaint();
             }
         }
-        self.shown_scene();
+        self.prepare_scene();
         let Some(shown) = &self.shown else { return };
         let mut viewer = self.viewer(shown);
         self.painted = viewer.paint(ui, rect);
@@ -4894,6 +4916,102 @@ mod tests {
         let key = egui::Id::unique(("dock", name));
         let id = ctx.data(|d| d.get_temp::<egui::Id>(key))?;
         egui::containers::panel::PanelState::load(ctx, id).map(|s| s.outer_rect)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_imported_glb_shows_its_image_and_glow_traced_or_not() {
+        use crate::mesh::texture::{Alpha, Map, Maps, Texture};
+        let picture = |pixel: [u8; 4]| {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(4, 4, image::Rgba(pixel))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            Arc::new(Texture {
+                name: "p".into(),
+                mime: "image/png".into(),
+                bytes: png.into_inner(),
+                wrap: [10497; 2],
+                mag_filter: None,
+                min_filter: None,
+                alpha: Alpha::Opaque,
+                double_sided: false,
+            })
+        };
+        let square = |x: f64| [[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 0.0, 1.0], [x, 0.0, 1.0]];
+        let glow = Maps {
+            glow: Some(Map {
+                texture: picture([0, 255, 0, 255]),
+                strength: 1.0,
+            }),
+            glow_colour: [1.0; 3],
+            ..Default::default()
+        };
+        let mesh = crate::mesh::Mesh {
+            positions: [square(0.0), square(1.0)].concat(),
+            triangles: vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]],
+            labels: vec![0, 0, 0, 0, 1, 1, 1, 1],
+            parts: vec!["red".into(), "green".into()],
+            uvs: vec![[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]; 4],
+            textures: vec![Some(picture([255, 0, 0, 255])), Some(picture([0, 0, 0, 255]))],
+            maps: vec![None, Some(Arc::new(glow))],
+            ..Default::default()
+        };
+        let body = gcad_mesh::Body::new(
+            gcad_mesh::RawBody {
+                name: "sign".into(),
+                mesh: Arc::new(mesh),
+                rig: None,
+                tints: vec![[1.0; 3]; 2],
+                gloss: vec![Default::default(); 2],
+                colours: Vec::new(),
+                detail: None,
+            },
+            true,
+        );
+        let glb = gcad_mesh::Model {
+            bodies: vec![body],
+            ..Default::default()
+        }
+        .to_glb()
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("gcad-sign-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("sign.glb"), glb).unwrap();
+        let file = dir.join("sign.gcad");
+        std::fs::write(&file, "import sign.glb\n").unwrap();
+        for size in [egui::vec2(1280., 800.), egui::vec2(390., 844.)] {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(size)
+                .wgpu()
+                .build_eframe(|cc| {
+                    super::App::new(cc, Some(file.clone()), String::new(), None, vec![])
+                });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while harness.state().shown.is_none() {
+                assert!(std::time::Instant::now() < deadline, "no scene");
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                harness.step();
+            }
+            for traced in [false, true] {
+                harness.state_mut().traced = traced;
+                (0..6).for_each(|_| harness.step());
+                let still = harness.render().unwrap();
+                if let Some(out) = std::env::var_os("GCAD_STILLS") {
+                    let name = format!("sign-{}-{traced}.png", size.x);
+                    still.save(std::path::PathBuf::from(out).join(name)).unwrap();
+                }
+                let count = |k: usize| {
+                    let strong = |p: &&image::Rgba<u8>| {
+                        (0..3).all(|c| if c == k { p[c] > 120 } else { p[c] < 90 })
+                    };
+                    still.pixels().filter(strong).count()
+                };
+                assert!(count(0) > 2000, "{size:?} traced {traced}: {} red", count(0));
+                assert!(traced || count(1) > 2000, "{size:?}: {} green", count(1));
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(not(target_arch = "wasm32"))]

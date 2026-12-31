@@ -1,14 +1,13 @@
 use crate::gltf::{encoded, linear, z_up};
 use crate::gltf_skeleton::{Skeleton, Tree, mirrors, moved, turned, unique};
 use crate::mesh::rig::{Morph, Rig, Weights, trim};
-use crate::mesh::texture::{Alpha, Corners, Map, Maps, Texture, flipped};
+use crate::mesh::texture::{Alpha, Corners, Map, Maps, Texture, flipped, wrapped};
 use crate::mesh::{Mesh, P3};
 use anyhow::{Context, Result, anyhow, bail};
 use gltf::buffer::Source;
 use gltf::image::Source as Picture;
 use gltf::material::AlphaMode;
 use gltf::mesh::Mode;
-use gltf::texture::WrappingMode;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -345,6 +344,7 @@ impl<'a> Reader<'a> {
             if texture.is_some() && kept.is_none() {
                 self.note("textures");
             }
+            let texture_kept = kept.is_some();
             self.mesh.textures.push(kept);
             let sampler = texture.as_ref().map(|t| t.texture().sampler());
             let picture = match (&texture, &uvs) {
@@ -352,6 +352,9 @@ impl<'a> Reader<'a> {
                 _ => None,
             };
             self.painted |= vertex.is_some() || picture.is_some();
+            if vertex.is_some() && texture_kept {
+                self.note("vertex colours on textured parts");
+            }
             let mut ids = Vec::with_capacity(positions.len());
             for (i, &p) in positions.iter().enumerate() {
                 let mut held: Vec<(usize, f64)> = Vec::new();
@@ -403,7 +406,8 @@ impl<'a> Reader<'a> {
                     if let (Some(image), Some(sampler), Some(uv)) =
                         (&picture, &sampler, uvs.as_ref().and_then(|u| u.get(i)))
                     {
-                        let texel = sample(image, *uv, sampler.wrap_s(), sampler.wrap_t());
+                        let wrap = [sampler.wrap_s(), sampler.wrap_t()].map(|w| w.as_gl_enum());
+                        let texel = sample(image, *uv, wrap);
                         for k in 0..3 {
                             colour[k] *= linear(f64::from(texel[k]) / 255.0);
                         }
@@ -503,20 +507,14 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn sample(image: &image::RgbaImage, uv: [f32; 2], s: WrappingMode, t: WrappingMode) -> [u8; 4] {
-    let texel = |v: f32, wrap: WrappingMode, size: u32| {
-        let v = f64::from(v);
-        let v = match wrap {
-            WrappingMode::ClampToEdge => v.clamp(0.0, 1.0),
-            WrappingMode::Repeat => v.rem_euclid(1.0),
-            WrappingMode::MirroredRepeat => 1.0 - (v.rem_euclid(2.0) - 1.0).abs(),
-        };
-        ((v * f64::from(size)) as u32).min(size - 1)
+fn sample(image: &image::RgbaImage, uv: [f32; 2], wrap: [u32; 2]) -> [u8; 4] {
+    let texel = |v: f32, wrap: u32, size: u32| {
+        ((wrapped(f64::from(v), wrap) * f64::from(size)) as u32).min(size - 1)
     };
     image
         .get_pixel(
-            texel(uv[0], s, image.width()),
-            texel(uv[1], t, image.height()),
+            texel(uv[0], wrap[0], image.width()),
+            texel(uv[1], wrap[1], image.height()),
         )
         .0
 }

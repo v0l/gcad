@@ -4,7 +4,7 @@ use super::{
     scene::{Node, Scene, Transform},
     skin::Weights,
 };
-use crate::mesh::rig::{MAX_INFLUENCES, Rig};
+use crate::mesh::rig::{IDENTITY_QUAT, MAX_INFLUENCES, Rig};
 use anyhow::{Result, ensure};
 use std::collections::BTreeMap;
 
@@ -88,8 +88,9 @@ pub fn place(scene: &mut Scene, owner: usize, rig: &Rig) -> Result<Vec<usize>> {
             parent: Some(bone.parent.map_or(owner, |p| base + p)),
             mesh: None,
             transform: Transform {
-                translation: rig.local_offset(i),
-                ..Default::default()
+                translation: rig.node_offset(i, rig.local_offset(i)),
+                rotation: super::animation::normalized(rig.node_rotation(i, IDENTITY_QUAT)),
+                scale: rig.frame(i).scale,
             },
         });
     }
@@ -109,7 +110,9 @@ pub fn clips(rig: &Rig, joints: &[usize]) -> Result<Vec<Clip>> {
                         times: keys.iter().map(|k| k.0).collect(),
                         interpolation: Interpolation::Linear,
                         values: Values::Rotation(
-                            keys.iter().map(|k| super::animation::normalized(k.1)).collect(),
+                            keys.iter()
+                                .map(|k| super::animation::normalized(rig.node_rotation(bone, k.1)))
+                                .collect(),
                         ),
                     });
                 }
@@ -117,7 +120,7 @@ pub fn clips(rig: &Rig, joints: &[usize]) -> Result<Vec<Clip>> {
                 let moves = latest(
                     clip.bone_moves(bone)
                         .into_iter()
-                        .map(|k| (k.t, std::array::from_fn(|i| rest[i] + k.offset[i]))),
+                        .map(|k| (k.t, rig.node_offset(bone, crate::mesh::add(rest, k.offset)))),
                 );
                 if !moves.is_empty() {
                     tracks.push(Track {
@@ -125,6 +128,15 @@ pub fn clips(rig: &Rig, joints: &[usize]) -> Result<Vec<Clip>> {
                         times: moves.iter().map(|k| k.0).collect(),
                         interpolation: Interpolation::Linear,
                         values: Values::Translation(moves.iter().map(|k| k.1).collect()),
+                    });
+                }
+                let scales = latest(clip.bone_scales(bone).into_iter().map(|k| (k.t, k.scale)));
+                if !scales.is_empty() {
+                    tracks.push(Track {
+                        node,
+                        times: scales.iter().map(|k| k.0).collect(),
+                        interpolation: Interpolation::Linear,
+                        values: Values::Scale(scales.iter().map(|k| k.1).collect()),
                     });
                 }
             }
@@ -207,6 +219,40 @@ mod tests {
                 );
             }
             assert_eq!(actual[0].len(), body.mesh.positions.len());
+        }
+    }
+
+    #[test]
+    fn asset_skin_follows_joint_scales_and_slanted_frames() {
+        use crate::mesh::rig::{Frame, ScaleKey, quat_axis_angle};
+        let (mut scene, model, _) = arm_scene();
+        let (name, rest) = model.rest_meshes().remove(0);
+        let mut rig = model.rig_of(&name).unwrap().clone();
+        let frame = |degrees: f64, scale, shape| Frame {
+            turn: quat_axis_angle([0.0, 1.0, 1.0], degrees).unwrap(),
+            scale,
+            shape,
+        };
+        let slant = [[1.0, 0.2, 0.0], [0.0, 1.0, 0.0], [0.1, 0.0, 1.0]];
+        rig.frames.insert(0, frame(30.0, [1.0; 3], slant));
+        rig.frames.insert(1, frame(0.0, [1.0; 3], slant));
+        rig.frames.get_mut(&1).unwrap().turn = rig.frames[&0].turn;
+        for (t, scale) in [(0.0, [1.0; 3]), (1.0, [2.0, 1.0, 0.5])] {
+            rig.clips[0].scales.push(ScaleKey { t, bone: 1, scale });
+        }
+        scene.nodes.truncate(1);
+        let joints = place(&mut scene, 0, &rig).unwrap();
+        scene.clips = clips(&rig, &joints).unwrap();
+        let weights = joint_weights(&rig, rest.positions.len()).unwrap();
+        let skin = Skin::bind(&scene, 0, joints, vec![weights]).unwrap();
+        for t in [0.0, 0.5, 1.0] {
+            let posed = rig.at(0, t);
+            let expected = posed.posed(&rest, &posed.pose);
+            let pose = scene.clips[0].sample(&scene, t, false).unwrap();
+            let actual = skin.deform_positions(&scene, &pose).unwrap();
+            for (a, e) in actual[0].iter().zip(&expected.positions) {
+                assert!((0..3).all(|k| (a[k] - e[k]).abs() < 1e-3), "t={t}: {a:?} vs {e:?}");
+            }
         }
     }
 

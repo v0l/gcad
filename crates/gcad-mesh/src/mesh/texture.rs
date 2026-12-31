@@ -28,6 +28,21 @@ pub struct Texture {
     pub double_sided: bool,
 }
 
+impl Texture {
+    #[cfg(feature = "glb-read")]
+    pub fn decoded(&self) -> Option<image::RgbaImage> {
+        Some(image::load_from_memory(&self.bytes).ok()?.into_rgba8())
+    }
+}
+
+pub fn wrapped(v: f64, wrap: u32) -> f64 {
+    match wrap {
+        CLAMP => v.clamp(0.0, 1.0),
+        MIRROR => 1.0 - (v.rem_euclid(2.0) - 1.0).abs(),
+        _ => v.rem_euclid(1.0),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Map {
     pub texture: Arc<Texture>,
@@ -52,6 +67,9 @@ impl Maps {
     }
 }
 
+pub const CLAMP: u32 = 33071;
+pub const MIRROR: u32 = 33648;
+pub const NEAREST: u32 = 9728;
 const INWARD: f64 = 1.0e-3;
 const UV_STEPS: f64 = 1_048_576.0;
 

@@ -1,5 +1,6 @@
 pub mod cloud;
 pub mod inspect;
+mod paint;
 pub mod report;
 pub mod render;
 pub mod shadow;

@@ -12,7 +12,7 @@ gcad-brep.workspace = true
 gcad-cloud.workspace = true
 gcad-parse.workspace = true
 gcad-geom.workspace = true
-gcad-mesh.workspace = true
+gcad-mesh = { workspace = true, features = ["glb-read"] }
 gcad-plot.workspace = true
 anyhow.workspace = true
 flate2.workspace = true

@@ -55,6 +55,7 @@ pub struct Shine {
     pub gloss: f64,
     pub metal: f64,
     pub rough: f64,
+    pub base: [f64; 3],
 }
 
 impl Default for Shine {
@@ -63,6 +64,7 @@ impl Default for Shine {
             gloss: 0.0,
             metal: 0.0,
             rough: 1.0,
+            base: [1.0; 3],
         }
     }
 }
@@ -290,6 +292,7 @@ impl Scene {
                     gloss,
                     metal,
                     rough,
+                    ..Default::default()
                 }
             })
             .collect()
@@ -314,7 +317,10 @@ impl Scene {
                 let shine = mesh
                     .labels
                     .iter()
-                    .map(|&l| gloss.get(l as usize).copied().unwrap_or_default())
+                    .map(|&l| Shine {
+                        base: tints.get(l as usize).copied().unwrap_or([1.0; 3]),
+                        ..gloss.get(l as usize).copied().unwrap_or_default()
+                    })
                     .collect();
                 (name, mesh, colours, shine)
             })

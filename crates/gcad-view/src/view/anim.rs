@@ -1,6 +1,6 @@
 use super::timeline::Timeline;
 use crate::mesh::Mesh;
-use crate::mesh::rig::{Moves, Pose, Rig, quat_axis_angle};
+use crate::mesh::rig::{Rig, quat_axis_angle};
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Playback {
@@ -59,10 +59,10 @@ impl Playback {
         self.turns.clear();
     }
 
-    pub fn pose(&self, rig: &Rig) -> (Pose, Moves) {
-        let (mut pose, moves) = match self.clip_index(rig) {
-            Some(c) => (rig.sample(c, self.line.time), rig.sample_moves(c, self.line.time)),
-            None => (rig.pose.clone(), rig.moved.clone()),
+    pub fn posed_rig(&self, rig: &Rig) -> Rig {
+        let mut out = match self.clip_index(rig) {
+            Some(clip) => rig.at(clip, self.line.time),
+            None => rig.clone(),
         };
         for (name, turn) in &self.turns {
             let Some(bone) = rig.bone_index(name) else {
@@ -71,7 +71,7 @@ impl Playback {
             if *turn == [0.0; 3] {
                 continue;
             }
-            let mut q = pose.get(&bone).copied().unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            let mut q = out.pose.get(&bone).copied().unwrap_or([0.0, 0.0, 0.0, 1.0]);
             for (axis, degrees) in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
                 .into_iter()
                 .zip(turn)
@@ -80,26 +80,19 @@ impl Playback {
                     q = multiply(q, r);
                 }
             }
-            pose.insert(bone, q);
+            out.pose.insert(bone, q);
         }
-        (pose, moves)
+        out
     }
 
     pub fn posed(&self, rig: &Rig, rest: &Mesh) -> Mesh {
-        let (pose, moves) = self.pose(rig);
-        let mut rig = match self.clip_index(rig) {
-            Some(clip) => rig.at(clip, self.line.time),
-            None => rig.clone(),
-        };
-        rig.moved = moves;
-        rig.posed(rest, &pose)
+        let rig = self.posed_rig(rig);
+        rig.posed(rest, &rig.pose)
     }
 
     pub fn bones(&self, rig: &Rig) -> Vec<[[f64; 3]; 2]> {
-        let (pose, moves) = self.pose(rig);
-        let mut rig = rig.clone();
-        rig.moved = moves;
-        let world = rig.world(&pose);
+        let rig = self.posed_rig(rig);
+        let world = rig.world(&rig.pose);
         rig.bones
             .iter()
             .zip(&world)
@@ -172,6 +165,27 @@ mod tests {
                 .fold(0.0, f64::max);
             assert!(moved > 0.1, "{clip} at {t} moves the mesh");
         }
+    }
+
+    #[test]
+    fn a_scaled_joint_grows_the_mesh_and_its_bone() {
+        let model = model();
+        let (name, rest) = model.rest_meshes().pop().expect("a mesh");
+        let mut rig = model.rig_of(&name).expect("a rig").clone();
+        let clip = rig.clips[0].name.clone();
+        rig.clips[0].scales = [(0.0, 1.0), (1.0, 3.0)]
+            .map(|(t, s)| crate::mesh::rig::ScaleKey { t, bone: 0, scale: [s; 3] })
+            .to_vec();
+        let mut playback = Playback { clip: Some(clip), ..Default::default() };
+        let size = |p: &Playback| {
+            let [a, b] = p.bones(&rig)[0];
+            (p.posed(&rig, &rest).volume(), crate::mesh::length(crate::mesh::sub(b, a)))
+        };
+        let before = size(&playback);
+        playback.line.time = 1.0;
+        let after = size(&playback);
+        assert!((after.1 / before.1 - 3.0).abs() < 1.0e-9, "{before:?} {after:?}");
+        assert!(after.0 > before.0 * 5.0, "{before:?} {after:?}");
     }
 
     #[test]
